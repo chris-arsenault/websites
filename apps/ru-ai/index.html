@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Human Verification System</title>
+    <meta name="description" content="Take an esoteric verification quiz in Human or Cat Mode.">
     <style>
         * {
             margin: 0;
@@ -386,8 +387,6 @@
 
     <div id="result" class="hidden"></div>
 </div>
-<script src="config.js"></script>
-<script>const CONFIG = window.__APP_CONFIG__ || {};</script>
 
 <script type="module">
     const allChallenges = [
@@ -994,30 +993,6 @@
         return prompt;
     }
 
-    async function callBedrock(prompt) {
-        const payload = {
-            prompt,
-            max_tokens: 64
-        };
-
-        const res = await fetch(CONFIG.invoke_url, {
-            method: "POST",
-            headers: {
-                "content-type": "application/json",
-                "x-user-id": CONFIG.userId || "guest"
-            },
-            body: JSON.stringify(payload)
-        });
-
-        if (!res.ok) {
-            throw new Error(`Proxy error ${res.status}: ${await res.text()}`);
-        }
-
-        const json = await res.json();
-        // Return raw text as-is (no uppercasing) so JSON can be parsed
-        return (json.text || "").trim();
-    }
-
     // ——— Category-themed result messaging ———
     const categoryMessages = {
         existence: {
@@ -1205,7 +1180,12 @@
         try {
             // Build prompt and call model
             const prompt = buildPrompt(selectedChallenges, userAnswers);
-            const bedrockText = await callBedrock(prompt);
+            const sample = await window.claude?.use("sample");
+            if (!sample) {
+                throw new Error("Claude is available on Frontier Arcana.");
+            }
+            const { text } = await sample(prompt);
+            const modelText = text.trim();
 
             let isHuman = false;
             let modelReason = ""; // optional, from JSON path
@@ -1213,7 +1193,7 @@
             // Try to parse JSON first
             let parsed = null;
             try {
-                parsed = JSON.parse(bedrockText);
+                parsed = JSON.parse(modelText);
             } catch (_) {
                 parsed = null;
             }
@@ -1224,7 +1204,7 @@
                 modelReason = (parsed.reason || parsed.explanation || "").toString().trim();
             } else {
                 // Fallback: scan text for YES/NO (legacy behavior)
-                const upper = bedrockText.toUpperCase();
+                const upper = modelText.toUpperCase();
                 const hasYES = upper.includes('YES');
                 const hasNO = upper.includes('NO');
                 if (hasYES && !hasNO) isHuman = true;

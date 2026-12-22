@@ -1,15 +1,2 @@
-.idea/**
-*.zip
-node_modules/
-dist/
-target/
-target-cov/
-coverage/
-.terraform/
-*.tfstate
-*.tfstate.backup
+.idea/
 .env
-.serena/
-.drift-audit/
-.claude/
-drift-output.txt

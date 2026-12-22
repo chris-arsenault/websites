@@ -1,20 +1,11 @@
 # Websites
 
-Monorepo for small web properties under `apps/` with shared Terraform in `infrastructure/terraform`.
+Personal Arcana pages published on [Frontier Arcana](https://frontierarcana.com/).
 
-## Apps
+- [RU-AI](https://frontierarcana.com/ru-ai/) is an esoteric verification quiz with Human and Cat modes.
 
-- `apps/ru-ai.net` - Static site with a small Lambda-powered backend, served at `ru-ai.ahara.io`.
+Add a page at `apps/<name>/index.html` and put its assets in the same folder.
+Use lowercase letters, digits and hyphens in the folder name. A push to `main`
+publishes every page at `https://frontierarcana.com/<name>/`.
 
-## Deploy
-
-```bash
-./scripts/deploy.sh
-```
-
-The deploy script builds app assets (any `apps/**/package.json` with a build script) and applies Terraform for the full stack.
-Ensure AWS credentials + region are available in your shell.
-
-## Terraform
-
-Infra lives in `infrastructure/terraform`, using shared modules from [ahara-tf-patterns](https://github.com/chris-arsenault/ahara-tf-patterns).
+See the [Frontier Arcana integration guide](https://raw.githubusercontent.com/chris-arsenault/frontier-arcana/main/INTEGRATION.md) for page rules and the Claude API.

@@ -1,0 +1,7 @@
+on: { push: { branches: [main] } }
+permissions: { id-token: write, contents: read }
+jobs:
+  publish:
+    uses: chris-arsenault/frontier-arcana/.github/workflows/publish-page.yml@main
+    with:
+      layout: folders
