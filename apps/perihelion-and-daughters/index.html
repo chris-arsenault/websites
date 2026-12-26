@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Perihelion &amp; Daughters · Vibe Alignment While You Wait</title>
+    <meta name="description" content="Mother Perihelion will see how far out of true you are. Thirty astrologers lodge upstairs. Bring your hour of birth, and do not touch the rings.">
+    <meta name="theme-color" content="#150b3d">
+    <link rel="canonical" href="https://frontierarcana.com/perihelion-and-daughters/">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="touch-icon.png">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Frontier Arcana">
+    <meta property="og:url" content="https://frontierarcana.com/perihelion-and-daughters/">
+    <meta property="og:title" content="Perihelion &amp; Daughters · Vibe Alignment While You Wait">
+    <meta property="og:description" content="Mother Perihelion will see how far out of true you are. Thirty astrologers lodge upstairs. Bring your hour of birth, and do not touch the rings.">
+    <meta property="og:image" content="https://frontierarcana.com/perihelion-and-daughters/cover.webp">
+    <meta property="og:image:type" content="image/webp">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="The Earth within seven enamelled rings of the zodiac, the planets drawing their loops of light between.">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&family=Grenze+Gotisch:wght@400;500;700&family=Noto+Sans+Symbols:wght@500&family=Noto+Sans+Symbols+2&family=Noto+Serif+TC:wght@700&display=swap">
+    <link rel="stylesheet" href="style.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/deck.gl@9.2.2/dist.min.js"></script>
+    <script type="module" src="app.js"></script>
+</head>
+<body>
+    <main>
+        <section class="stage" aria-label="The heavens">
+            <div id="scene"></div>
+            <h1><span>Perihelion<br>&amp; Daughters</span><small>Vibe alignment while you wait</small></h1>
+            <nav id="lenses" aria-label="Lenses"></nav>
+            <p id="loading">Mother is finding her other glasses…</p>
+            <div id="tip" class="card" hidden></div>
+            <div id="sheet" class="card" role="dialog" aria-label="What you touched" hidden></div>
+        </section>
+
+        <section class="time" aria-label="Time">
+            <div class="clock">
+                <button type="button" id="now-date" aria-expanded="false" aria-controls="jump"><span id="date-text"></span><small id="time-text"></small></button>
+                <div id="shuttle"></div>
+                <button type="button" id="today" class="plain">Return to now</button>
+            </div>
+            <canvas id="line" tabindex="0" role="slider" aria-label="The line of years. Arrow keys move by a month, Page Up and Page Down by a year."></canvas>
+            <div id="jump" class="card" hidden><div class="drums"><div id="j-day"></div><div id="j-month"></div><div id="j-year"></div></div><p>Turn the drums, or type. Press B for the years before the common era.</p><button type="button" id="jump-go" class="seal">Go to this day</button></div>
+        </section>
+
+        <aside aria-label="The shop">
+            <div class="tabs" role="tablist"></div>
+            <div id="panel" role="tabpanel" tabindex="-1"></div>
+        </aside>
+    </main>
+    <noscript>The heavens are computed in your browser. Turn on JavaScript to see them.</noscript>
+</body>
+</html>
