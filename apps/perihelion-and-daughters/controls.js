@@ -1,40 +1,19 @@
-// Instruments you turn by hand: drums, a watch dial, a shuttle and a city finder. All answer to the keyboard.
-import { mod } from './core.js';
-export class Drum {
-  constructor(el, { min, max, value, format = String, loop = false, label, onChange }) {
-    Object.assign(this, { el, min, max, format, loop, onChange, value }); this.pos = value; this.typed = '';
-    el.className = 'drum'; el.tabIndex = 0; el.setAttribute('role', 'spinbutton'); el.setAttribute('aria-label', label); el.innerHTML = '<span></span>'; this.strip = el.firstChild; this.draw();
-    let grab = null;
-    el.addEventListener('pointerdown', e => { el.setPointerCapture(e.pointerId); grab = { y: e.clientY, pos: this.pos, moved: false, t: performance.now(), v: 0, last: e.clientY }; el.focus({ preventScroll: true }); e.preventDefault(); });
-    el.addEventListener('pointermove', e => { if (!grab) return; const d = grab.y - e.clientY; if (Math.abs(d) > 3) grab.moved = true; const t = performance.now(); grab.v = .7 * grab.v + .3 * (grab.last - e.clientY) / Math.max(1, t - grab.t); grab.last = e.clientY; grab.t = t; this.roll(grab.pos + d / 30); });
-    el.addEventListener('pointerup', e => { if (!grab) return; if (!grab.moved) { const b = el.getBoundingClientRect(), k = (e.clientY - b.top) / b.height; this.glide(this.value + (k < .36 ? -1 : k > .64 ? 1 : 0)); } else this.glide(Math.round(this.pos + grab.v * 7 * (1 + Math.abs(grab.v) * 2))); grab = null; });
-    el.addEventListener('pointercancel', () => { grab = null; this.glide(Math.round(this.pos)); });
-    el.addEventListener('wheel', e => { e.preventDefault(); this.acc = (this.acc ?? 0) + e.deltaY; if (Math.abs(this.acc) > 24) { this.set(this.value + Math.sign(this.acc)); this.acc = 0; } }, { passive: false });
-    el.addEventListener('keydown', e => { const k = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }[e.key]; if (k) { e.preventDefault(); this.set(this.value + k); } else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); this.set(e.key === 'Home' ? min : this.max); } else if (/^\d$/.test(e.key) || e.key === 'Backspace') { e.preventDefault(); clearTimeout(this.wait); this.typed = e.key === 'Backspace' ? this.typed.slice(0, -1) : (this.typed + e.key).slice(-4); const n = +this.typed; if (this.typed && n >= this.min && n <= this.max) this.set(n); this.wait = setTimeout(() => this.typed = '', 1400); } else if (min < 0 && /^[-b]$/i.test(e.key)) { e.preventDefault(); this.set(1 - this.value); } else if (/^[a-z]$/i.test(e.key) && !e.ctrlKey && !e.metaKey) { for (let i = 1; i <= Math.min(24, max - min + 1); i++) { const v = min + mod(this.value - min + i, max - min + 1); if (format(v).toLowerCase().startsWith(e.key.toLowerCase())) { this.set(v); break; } } } });
-  }
-  fix(v) { return this.loop ? this.min + mod(v - this.min, this.max - this.min + 1) : Math.max(this.min, Math.min(this.max, v)); }
-  roll(p) { this.pos = this.loop ? p : Math.max(this.min - .4, Math.min(this.max + .4, p)); const v = this.fix(Math.round(this.pos)); if (v !== this.value) { this.value = v; this.onChange?.(v); } this.draw(); }
-  glide(to) { cancelAnimationFrame(this.raf); if (!this.loop) to = this.fix(to); const step = () => { const d = to - this.pos; if (Math.abs(d) < .02) { this.pos = this.value = this.fix(to); this.onChange?.(this.value); this.draw(); return; } this.roll(this.pos + d * .28); this.raf = requestAnimationFrame(step); }; step(); }
-  set(v, quiet) { cancelAnimationFrame(this.raf); this.value = this.pos = this.fix(v); if (!quiet) this.onChange?.(this.value); this.draw(); }
-  limit(max) { this.max = max; if (this.value > max) this.set(max, true); this.draw(); }
-  draw() { const c = Math.round(this.pos), f = this.pos - c; let h = ''; for (let i = -2; i <= 2; i++) { const v = c + i, ok = this.loop || v >= this.min && v <= this.max, a = Math.abs(i - f); h += `<i style="transform:translateY(${(i - f) * 30}px) scaleY(${Math.max(.4, 1 - a * .2)});opacity:${Math.max(0, 1 - a * .46)}">${ok ? this.format(this.fix(v)) : ''}</i>`; } this.strip.innerHTML = h; this.el.setAttribute('aria-valuenow', this.value); this.el.setAttribute('aria-valuemin', this.min); this.el.setAttribute('aria-valuemax', this.max); this.el.setAttribute('aria-valuetext', this.format(this.value)); }
+// What the visitor sets by hand: a date and an hour typed as anyone would write them, a shuttle and a city finder.
+import { mod, MONTHS } from './core.js';
+const monthFirst = () => new Intl.DateTimeFormat(navigator.language, { month: 'numeric', day: 'numeric' }).formatToParts(0).find(p => p.type !== 'literal').type === 'month';
+const daysIn = (y, m) => m === 2 ? (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0 || y < 1583) ? 29 : 28) : [4, 6, 9, 11].includes(m) ? 30 : 31;
+export function readDate(text) { // 14 July 1988, July 14 1988, 1988-07-14, 7/14/1988, 44 BC. `other` is the second sense of 4/7/1988, `vague` means no day was given
+  let s = text.toLowerCase().replace(/(\d)(st|nd|rd|th)\b/g, '$1'), era = /\b(bce?|b\.c\.(e\.)?)(?=\W|$)/.test(s) ? -1 : /\b(ce|ad|a\.d\.)(?=\W|$)/.test(s) ? 1 : 0;
+  const N = (s.match(/\d+/g) ?? []).map(Number), word = (s.match(/[a-z]{3,}/g) ?? []).map(w => MONTHS.findIndex(m => m.toLowerCase().startsWith(w.slice(0, Math.max(3, w.length)))) + 1).find(Boolean), this2 = new Date().getFullYear() % 100;
+  const year = n => era < 0 ? 1 - n : !era && n < 100 ? n + (n > this2 ? 1900 : 2000) : n, make = (y, m, d, more) => m >= 1 && m <= 12 && d >= 1 && d <= daysIn(year(y), m) ? { y: year(y), m, d, ...more } : null;
+  if (word) { if (N.length === 1) return N[0] > 31 || era ? make(N[0], word, 1, { vague: true }) : null; if (N.length !== 2) return null; return N[0] > 31 ? make(N[0], word, N[1]) : make(N[1], word, N[0]); }
+  if (N.length === 1) return N[0] > 99 || era ? make(N[0], 1, 1, { vague: true }) : null; if (N.length !== 3) return null; const [a, b, y] = N; if (a > 99) return make(a, b, y);
+  const first = monthFirst(), us = make(y, a, b), eu = make(y, b, a), best = first ? us ?? eu : eu ?? us; if (us && eu && a !== b) best.other = first ? eu : us; return best;
 }
-
-export class Dial { // a watch face: drag near the rim for minutes, inside it for hours, press the aperture for AM or PM
-  constructor(el, onChange) {
-    this.el = el; this.known = false; this.h = 12; this.m = 0; this.onChange = onChange; let hand = null;
-    const at = e => { const b = el.getBoundingClientRect(), x = e.clientX - b.left - b.width / 2, y = e.clientY - b.top - b.height / 2; return { r: Math.hypot(x, y) / b.width * 2, a: mod(Math.atan2(x, -y) / Math.PI * 180, 360) }; };
-    const turn = e => { const { a } = at(e); if (hand === 'm') this.m = Math.round(a / 6) % 60; else this.h = Math.round(a / 30) % 12 + (this.h >= 12 ? 12 : 0); this.known = true; this.draw(); onChange(); };
-    el.addEventListener('pointerdown', e => { if (e.target.closest('[data-half]')) { this.h = (this.h + 12) % 24; this.known = true; this.draw(); onChange(); return; } el.setPointerCapture(e.pointerId); hand = at(e).r > .62 ? 'm' : 'h'; turn(e); e.preventDefault(); });
-    el.addEventListener('pointermove', e => hand && turn(e)); el.addEventListener('pointerup', () => hand = null); el.addEventListener('pointercancel', () => hand = null); this.draw();
-  }
-  draw() {
-    const p = (r, a) => `${(80 + r * Math.sin(a * Math.PI / 180)).toFixed(1)} ${(80 - r * Math.cos(a * Math.PI / 180)).toFixed(1)}`, pm = this.h >= 12, ROM = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
-    this.el.innerHTML = `<svg viewBox="0 0 160 160" class="${this.known ? '' : 'unset'}"><circle cx="80" cy="80" r="77" class="case"/><circle cx="80" cy="80" r="72" class="face"/><path class="min" d="${Array.from({ length: 60 }, (_, i) => `M${p(i % 5 ? 68 : 65, i * 6)}L${p(71, i * 6)}`).join('')}"/>
-      ${ROM.map((t, i) => { const [x, y] = p(55, i * 30).split(' '); return `<text x="${x}" y="${y}" dy="4.5">${t}</text>`; }).join('')}
-      <g data-half><circle cx="80" cy="108" r="15" class="ap"/>${pm ? '<path class="moon" d="M85 98a11 11 0 1 0 5 15a9 9 0 0 1-5-15"/>' : '<circle cx="80" cy="108" r="5.5" class="sun"/><path class="rays" d="M80 97.500v3M80 115.500v3M69.500 108h3M87.500 108h3M72.600 100.600l2.100 2.100M85.300 113.300l2.100 2.100M87.400 100.600l-2.100 2.100M74.700 113.300l-2.100 2.100"/>'}</g>
-      <path class="hh" d="M80 80L${p(34, this.h % 12 * 30 + this.m / 2)}"/><path class="mh" d="M80 80L${p(60, this.m * 6)}"/><circle cx="80" cy="80" r="4" class="pin"/></svg>`;
-  }
+export function readHour(text) { // 3:30 pm, 1530, noon. `ask` means it could be morning or evening
+  const s = text.toLowerCase().replace(/\./g, m => m).trim().replace(/a\.?\s?m\.?$|in the morning$/, 'am').replace(/p\.?\s?m\.?$|in the (afternoon|evening)$/, 'pm'); if (s === 'noon') return { h: 12, mi: 0 }; if (s === 'midnight') return { h: 0, mi: 0 };
+  const x = /^(\d{1,2})(?:\s?[:.h]?\s?(\d{2}))?\s*(am|pm)?$/.exec(s); if (!x) return null; const h = +x[1], mi = +(x[2] ?? 0); if (mi > 59 || h > 23) return null;
+  if (x[3]) return h >= 1 && h <= 12 ? { h: h % 12 + (x[3] === 'pm' ? 12 : 0), mi } : null; return h > 12 || h === 0 || x[1].length === 2 && x[1][0] === '0' ? { h, mi } : { h, mi, ask: true };
 }
 
 export const RATES = [[0, 'Time stands'], [1 / 24, 'an hour'], [1, 'a day'], [10, 'ten days'], [60, 'two months'], [365.25, 'a year'], [3652.5, 'ten years']];
@@ -52,8 +31,8 @@ export class Shuttle { // push away from centre to run time; let go and it holds
 
 export const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f‘’'`-]/g, '').toLowerCase();
 let uid = 0;
-export function cityFinder(box, cities, onChoose, chosen) {
-  const id = `cf${uid++}`; box.classList.add('finder'); box.innerHTML = `<input type="text" role="combobox" aria-expanded="false" aria-controls="${id}" aria-autocomplete="list" aria-label="City" placeholder="Name the city, or press the globe" autocomplete="off" spellcheck="false"><span id="${id}" role="listbox" hidden></span>`;
+export function cityFinder(box, cities, onChoose, chosen, hint = 'Name the city') {
+  const id = `cf${uid++}`; box.classList.add('finder'); box.innerHTML = `<input type="text" role="combobox" aria-expanded="false" aria-controls="${id}" aria-autocomplete="list" aria-label="City" placeholder="${hint}" autocomplete="off" spellcheck="false"><span id="${id}" role="listbox" hidden></span>`;
   const input = box.firstChild, list = box.lastChild; let found = [], pick = -1, got = chosen ?? null; const label = c => `${c.name}, ${c.country}`; if (got) input.value = label(got);
   const show = () => { list.hidden = !found.length; input.setAttribute('aria-expanded', !!found.length); list.innerHTML = found.map((c, i) => `<span role="option" id="${id}-${i}" aria-selected="${i === pick}" data-i="${i}">${c.name}<small>${c.country}</small></span>`).join(''); pick < 0 ? input.removeAttribute('aria-activedescendant') : input.setAttribute('aria-activedescendant', `${id}-${pick}`); list.children[pick]?.scrollIntoView({ block: 'nearest' }); };
   const set = c => { got = c; input.value = c ? label(c) : ''; found = []; pick = -1; show(); }, choose = i => { set(found[i]); onChoose(got); };

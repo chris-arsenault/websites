@@ -310,9 +310,9 @@ export function greatConjunction(ut) { // latest Jupiter–Saturn conjunction be
 const eq = (n, off = () => 0) => ut => Array.from({ length: n }, (_, i) => mod(i * 360 / n + off(ut), 360));
 export const RINGS = {
   tropical: { r: [62, 68], labels: SIGNS, starts: eq(12), name: 'Seasonal zodiac' },
-  decans: { r: [68.4, 71], labels: Array.from({ length: 36 }, (_, i) => FACES[i % 7]), starts: eq(36), name: 'Decans' },
+  decans: { r: [68.4, 71], labels: Array.from({ length: 36 }, (_, i) => FACES[i % 7]), starts: eq(36), name: 'Egyptian decans' },
   sidereal: { r: [73, 77.5], labels: BABYLON.map(b => b.replace(/^The /, '').replace('Stars and the Bull of Heaven', 'Bull of Heaven')), starts: eq(12, fagan), name: 'Star-fixed zodiac' },
-  nakshatras: { r: [78, 82], labels: NAKSHATRAS.map(n => n[0]), starts: eq(27, lahiri), name: 'Nakshatras' },
+  nakshatras: { r: [78, 82], labels: NAKSHATRAS.map(n => n[0]), starts: eq(27, lahiri), name: 'Indian Moon stations' },
   manazil: { r: [84, 87.5], labels: MANSIONS, starts: eq(28), name: 'Arabic Moon mansions' },
   lodges: { r: [88, 92.5], labels: [...LODGES].map((c, i) => `${c} ${LODGE_EN[i]}`), starts: ut => LODGE_LON.map(l => mod(l + precession2000(ut), 360)), name: 'Chinese lodges' },
   gates: { r: [94.5, 97.5], labels: GATES.map(String), starts: eq(64, () => 302), name: 'I Ching gates' },

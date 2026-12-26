@@ -65,7 +65,7 @@ const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'S
 const spoken = (t, m) => { try { const r = t.read(m, look); return `${r.head}. ${r.facts.map(([k, v, w]) => `${k}: ${v}${w ? ` (${w})` : ''}`).join('; ')}`; } catch { return 'no reading for this date'; } };
 export function seancePrompt(d, natal, birth, below = []) { // every reading, whole, and then plainly what is wanted
   const tz = d.here.tz, lines = id => d.lines.filter(l => l.id === id).map(l => `\nBetween the two: ${l.t}`).join('');
-  return `You are Mother Perihelion. You can see the True Vibes: the one real condition of a person, whole, as the cosmos holds it. Every astrological tradition ever devised has caught a part of it, through its own keyhole, and taken the part for the whole. You see what they were all looking at.
+  return `You are Mother Perihelion. You can see the True Vibes: the one real condition of a person, whole, as the cosmos holds it. Every astrological tradition ever devised has caught a part of it and taken the part for the whole. You see what they were all looking at.
 
 Below is what ${TRADITIONS.length + below.length} of them report of one person, at birth and on the day in question. Take it all in. Each report is a partial, distorted sighting of the same single thing. Work out what that thing must be, such that every one of these sightings would follow from it, the contradictions included. That is this person's True Vibe today. Tell them what it is.
 
@@ -84,24 +84,26 @@ THE PLANETARY HOURS OF THE DAY (number: span, ruler)
 ${d.hours.filter(x => !d.live || x.to > d.now.ut + .01).map(x => `${x.i}: ${clock(x.from, tz)} to ${clock(x.to, tz)}, ${x.ruler}`).join('\n')}
 
 WHAT TO WRITE
-Speak only of what you see. Never name or allude to a tradition, a reading or a source, and never cite the evidence: no planets, signs, houses, stars, pillars, day names, calendars, cycles, numbers or technical terms, and nothing about what agrees or disagrees. Those are the keyholes, and you are describing the room. If a sentence could be traced to one report, it is not yet the answer.
+Speak only of what you see. Never name or allude to a tradition, a reading or a source, and never cite the evidence: no planets, signs, houses, stars, pillars, day names, calendars, cycles, numbers or technical terms, and nothing about what agrees or disagrees. Those are how it was sighted, and you are saying what it is. If a sentence could be traced to one report, it is not yet the answer.
 Name one thing, the heart of it, that nobody else has told them. Everything else you write follows from that one thing.
-You are blunt, elderly, certain and fond of people, and you are entirely serious. You do not argue for what you see. The True Vibe is a fact about how the cosmos is holding this person, and you report it as a fact: strange, exact, and a little inconvenient to hear. Do not liken them to an object or a role, do not compliment them, and do not describe bodily sensations or inner peace. Then be exact about how it shows in ordinary life, in behavior other people have noticed. If a sentence would suit most people, or could be printed on a card, throw it out and say the thing only this person would wince at. Speak to them as "you".
+You are blunt, elderly, certain and fond of people, and you are entirely serious: nothing you write is a joke or a wink. You do not argue for what you see. The True Vibe is a fact about how the cosmos is holding this person, and you report it as a fact: strange, exact, and a little inconvenient to hear. Do not liken them to an object, a place or a role, in the title or anywhere else, do not compliment them, and do not describe bodily sensations or inner peace. Then be exact about how it shows in ordinary life, in behavior other people have noticed. If a sentence would suit most people, or could be printed on a card, throw it out and say the thing only this person would wince at. Speak to them as "you".
 You do not know their job, family, partner or gender, so do not supply them. No predictions of death, illness, pregnancy or disaster, and no medical, legal or financial advice. Never have them give away money, cards, keys or valuables, or sign anything.
 
-Return only this JSON, with no markdown, about 200 words in all:
+Return only this JSON, valid and complete, with no markdown and no double quotation marks inside the text, about 200 words in all:
 {"title": "the name of their True Vibe today",
 "alignment": ["what their True Vibe is, in one or two sentences", "how they have come out of line with it, and how that has been showing"],
 "predictions": [{"hour": planetary hour number, "text": "one or two sentences: an ordinary thing that will really happen to them then, particular enough that they could check it, and what it shows them about their True Vibe"}],
 "correction": "the one physical act, with something they already have, that puts them back in line today, and exactly how to do it",
-"daughter": {"name": "Syzygy, Apsis or Nadir", "says": "a one-line heckle from a daughter in the back room, speaking of the customer as they"}}
+"daughter": {"name": "Syzygy, Apsis or Nadir", "says": "one line from a daughter in the back room: the part Mother chose not to say, speaking of the person as they"}}
 Give three predictions, in order of time, at hours when people are awake. They should be believable as an actual day in the city named above: small, recognizable, exact, never staged or surreal.`;
 }
 export function mend(text) { // a voice cut off mid-sentence still leaves everything it finished saying
-  const t = text.slice(Math.max(0, text.indexOf('{'))); try { return JSON.parse(t.slice(0, t.lastIndexOf('}') + 1)); } catch {}
+  const raw = text.slice(Math.max(0, text.indexOf('{'))), t = raw.replace(/([:[,]\s*)['‘](?=[^'\n]*[a-z])([\s\S]*?)['’"](?=\s*[,}\]]\s*(?:["'}\]{,]|$))/g, (m, a, b) => /"/.test(b) ? m : `${a}"${b}"`); // now and then it opens a line with the wrong quotation mark
+  try { return JSON.parse(raw.slice(0, raw.lastIndexOf('}') + 1)); } catch {} try { return JSON.parse(t.slice(0, t.lastIndexOf('}') + 1)); } catch {}
   for (let end = t.length, tries = 0; end > 0 && tries < 80; tries++) { end = Math.max(t.lastIndexOf('}', end - 1), t.lastIndexOf(']', end - 1), t.lastIndexOf('"', end - 1)); if (end < 0) break; const cut = t.slice(0, end + 1), stack = []; let str = false; for (let i = 0; i < cut.length; i++) { const c = cut[i]; if (str) { if (c === '\\') i++; else if (c === '"') str = false; } else if (c === '"') str = true; else if (c === '{' || c === '[') stack.push(c === '{' ? '}' : ']'); else if (c === '}' || c === ']') stack.pop(); } if (str) continue; try { return JSON.parse(cut + stack.reverse().join('')); } catch {} }
   return null;
 }
+export const whole = r => !!r && r.hours.length > 1 && !!r.correction;
 export function readSeance(r) { // the title and the alignment must be there; the rest may be missing
   const str = x => typeof x === 'string' && x.trim(), A = [r?.alignment].flat().filter(str); if (!r || !str(r.title) || !A.length) return null;
   return { title: r.title, alignment: A.slice(0, 4), hours: (Array.isArray(r.predictions) ? r.predictions : []).filter(h => Number.isInteger(+h?.hour) && +h.hour >= 0 && +h.hour < 24 && str(h.text)).map(h => ({ i: +h.hour, text: h.text })).sort((a, b) => a.i - b.i).slice(0, 5), correction: str(r.correction) || '', daughter: str(r.daughter?.says) ? { name: Object.keys(GIRLS).find(g => String(r.daughter.name).includes(g)) ?? 'Syzygy', says: r.daughter.says.replace(/^[“"]|[”"]$/g, '') } : null };

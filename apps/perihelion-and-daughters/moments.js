@@ -37,7 +37,7 @@ export async function findMoments(m, { sex } = {}) {
   for (const [p, s] of [['Jupiter', 12], ['Saturn', 12], ['Uranus', 20], ['Neptune', 24], ['Pluto', 28]]) { if (p === 'Pluto' && !(plutoKnown(m.ut) && plutoKnown(end))) continue; T[p] = track(p, m.ut + 200, end, s); await idle(); }
 
   // --- Western returns and transits
-  const transit = (p, deg, target, title, text, w, tid = 'modern') => T[p] && hits(T[p], mod(target + deg, 360)).forEach((g, i) => add(g[Math.floor(g.length / 2)], tid, title(i), text(i) + (g.length > 1 ? ` Exact ${g.length} times.` : ''), w, { passes: g, look: p }));
+  const transit = (p, deg, target, title, text, w, tid = 'modern') => T[p] && hits(T[p], mod(target + deg, 360)).filter(g => deg || target !== N[p]?.lon || g[0] > m.ut + 550).forEach((g, i) => add(g[Math.floor(g.length / 2)], tid, title(i), text(i) + (g.length > 1 ? ` Exact ${g.length} times.` : ''), w, { passes: g, look: p }));
   transit('Saturn', 0, N.Saturn.lon, i => `${ordinal(i + 1)} Saturn return`, i => ['Saturn is back where it was at your birth for the first time. The end of borrowed adulthood and the start of your own.', 'Saturn closes its second lap. Harvest: what the last thirty years were for.', 'A third Saturn return. Few see it; read as wisdom and release.'][i] ?? '', 10);
   transit('Saturn', 180, N.Saturn.lon, () => 'Saturn opposite its birth place', () => 'The halfway point of a Saturn cycle. A test of what was started fourteen years ago.', 5);
   transit('Uranus', 180, N.Uranus.lon, () => 'Uranus opposition', () => 'Whatever was postponed now breaks the door.', 9);
@@ -80,15 +80,15 @@ export async function findMoments(m, { sex } = {}) {
     }
     // --- Persian firdaria
     const day = [['Sun', 10], ['Venus', 8], ['Mercury', 13], ['Moon', 9], ['Saturn', 11], ['Jupiter', 12], ['Mars', 7]], order = [...(m.day ? day : [...day.slice(3), ...day.slice(0, 3)]), ['the North Node', 3], ['the South Node', 2]]; let a = 0;
-    for (const [p, n] of [...order, ...order]) { if (a) add(age(a), 'persian', `Firdar of ${p}`, `${p[0].toUpperCase() + p.slice(1)} takes charge for ${n} years in the Persian sequence.`, 5); a += n; }
+    for (const [p, n] of [...order, ...order]) { if (a) add(age(a), 'persian', `${p[0].toUpperCase() + p.slice(1)} takes charge`, `${n} years under one ruler, called a firdar, in the Persian sequence.`, 5); a += n; }
   }
 
   // --- Jyotish: dashas and sade sati
   const ml = m.sid('Moon') / (40 / 3), first = Math.floor(ml) % 9; let t = m.ut + (1 - ml % 1) * DASHA[first][1] * 365.25;
-  for (let i = 1; t < end; i++) { const [p, n] = DASHA[(first + i) % 9]; add(t, 'jyotish', `${p} mahadasha begins`, `${n} years coloured by ${DASHA_TEXT[p]}.${m.timeKnown ? '' : ''}`, 8); t += n * 365.25; }
+  for (let i = 1; t < end; i++) { const [p, n] = DASHA[(first + i) % 9]; add(t, 'jyotish', `The years of ${p} begin`, `${n} years coloured by ${DASHA_TEXT[p]}. In India this is the ${p} mahadasha.`, 8); t += n * 365.25; }
   const ms = signOf(m.sid('Moon')), S = T.Saturn; let on = null, last = -1e9; const spans = [];
   for (let i = 0; i < S.v.length; i++) { const ut = S.a + i * S.step, d = mod(signOf(S.v[i] - lahiri(ut)) - ms + 1, 12); if (d < 3) { if (!on || ut - last > 400) spans.push(on = [ut, ut]); on[1] = last = ut; } }
-  spans.forEach(([a, b], i) => { if (a > S.a + 1) add(a, 'jyotish', 'Sade Sati begins', 'Saturn enters the sign before your Moon and stays near it for about seven and a half years. He takes what is loose and teaches with what is left.', 7, { look: 'Saturn' }); add(b, 'jyotish', 'Sade Sati ends', 'Saturn finally clears your Moon. The weight lifts.', 6, { look: 'Saturn' }); });
+  spans.forEach(([a, b], i) => { if (a > S.a + 1) add(a, 'jyotish', 'Saturn’s long test begins', 'Sade Sati. Saturn enters the sign before your Moon and stays near it for about seven and a half years. He takes what is loose and teaches with what is left.', 7, { look: 'Saturn' }); add(b, 'jyotish', 'Saturn’s long test ends', 'Sade Sati is over. Saturn finally clears your Moon. The weight lifts.', 6, { look: 'Saturn' }); });
 
   // --- East Asian cycles
   const c = chineseYear(m), y0 = sexagenary(c.i), lunarY = m.jdn - J2000 >= newYear(m.greg.y) ? m.greg.y : m.greg.y - 1, animal = ANIMALS[c.branch];
