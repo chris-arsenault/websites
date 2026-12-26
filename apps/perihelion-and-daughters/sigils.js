@@ -17,9 +17,12 @@ const MARK = {
   dreamspell: ring(22.5) + star(13, 5, 20) + ring(4), celtic: path('M24 4V44M24 11H34M24 16H34M14 22H24M14 27H24M14 32H24M16 40L32 35') + ring(22.5),
 };
 const ICON = {
+  cellar: path('M5 9H15V18H24V27H33V36H43M5 9V41H43') + path('M36 9V21M31.5 16.5L36 21L40.5 16.5'),
+  cloud: path('M10 8V40M38 8L45 24L38 40') + path('M14 24C17 10 20 10 23 24S29 38 34 24'), strings: path('M8 6V42M40 6V42') + path('M8 24C13 12 19 12 24 24S35 36 40 24M8 24C13 36 19 36 24 24S35 12 40 24'), volts: path('M7 20V42H41V20M15 6V34M33 6V34M15 6H33M7 26H41') + `<circle cx="24" cy="12" r="2.6" fill="currentColor" stroke="none"/>`,
   seance: path('M24 5C29 12 30 15 27 19C25.5 21 22.5 21 21 19C18 15 21 11 24 5') + path('M18 25H30V43H18ZM11 43H37') + many(5, i => path(`M${P(19, i / 5 * .5 * 180 - 38)}L${P(22.5, i / 5 * .5 * 180 - 38)}`)), thirty: ticks(30, 17, 22.5) + ring(14) + ring(4), moments: path('M3 38C12 38 11 29 15 29S18 34 22 34S26 9 30 9S33 38 45 38') + dot(16.5, 22, 2.8), places: path('M24 44C15 33 10 26 10 18A14 14 0 0 1 38 18C38 26 33 33 24 44Z') + `<circle cx="24" cy="18" r="5"/>`,
   sky: ring(21) + `<ellipse cx="24" cy="24" rx="21" ry="8"/><ellipse cx="24" cy="24" rx="13" ry="5"/>` + dot(0, 0, 3), web: ring(21) + path('M24 3L42 34L6 34ZM45 24L13.5 42.2L13.5 5.8Z'), descent: path('M7 40C7 18 22 8 41 8M7 40C16 26 27 24 41 28M7 40C18 36 28 38 38 43') + [[7, 40], [41, 8], [41, 28], [38, 43]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3" fill="currentColor" stroke="none"/>`).join(''), fortune: ring(11) + many(16, (a, i) => path(`M${P(12.5, a)}L${P(16 + [6, 1, 3, 7, 2, 5, 1, 4][i % 8], a)}`)), life: path('M12 43C40 43 40 35 24 34S10 27 24 26S38 19 24 18S13 12 24 10S32 5 28 3') + dot(8, 0, 2.4),
 };
 const wrapSvg = (inner, cls) => `<svg class="${cls}" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${inner}</svg>`;
-export const sigil = id => wrapSvg(MARK[id] ?? ring(20), 'sigil');
+const CELLAR = { hilbert: 'cloud', casimir: 'strings', galvanic: 'volts' };
+export const sigil = id => wrapSvg(MARK[id] ?? ICON[CELLAR[id]] ?? ring(20), 'sigil');
 export const icon = id => wrapSvg(ICON[id], 'icon');

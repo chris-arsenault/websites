@@ -2,7 +2,7 @@
 import { PLANETS, SIGNS, RULERS, D, J2000, MONTHS, mod, wrap, lon, body, lahiri, time, utName, dateName, toJdn, zoneOffset, Moment, equatorial, gmst, altitude, ordinal, meanNode } from './core.js';
 import { TRADITIONS, byId, DASHA, NAKSHATRAS, ANIMALS, CHANNELS, gate, humanDesign, pillars, maya, pawukon, chineseYear } from './traditions.js';
 import { lineOffsets } from './moments.js';
-import { outOfTrue, GIRLS } from './mother.js';
+import { GIRLS } from './mother.js';
 const A = globalThis.Astronomy, YEAR = 365.2425, sign = l => Math.floor(mod(l, 360) / 30);
 export const clock = (ut, tz) => { const h = mod((ut + J2000 + .5) * 24 + zoneOffset(tz, ut), 24), t = Math.round(h * 60) % 1440; return `${Math.floor(t / 60) % 12 || 12}:${String(t % 60).padStart(2, '0')} ${t < 720 ? 'AM' : 'PM'}`; };
 const midnight = (jdn, tz) => { const n = jdn - J2000 - .5; return n - zoneOffset(tz, n - zoneOffset(tz, n) / 24) / 24; };
@@ -31,8 +31,8 @@ export function dossier(natal, ut, here, conv, live = false) {
   for (const p of PLANETS) if (p !== 'Moon' && now.pos[p]) for (const [n, q] of [...Object.entries(natal.pos), ...(natal.timeKnown ? [['Ascendant', { lon: natal.ang.asc }], ['Midheaven', { lon: natal.ang.mc }]] : [])]) for (const [deg, verb] of ASPECTS) {
     const o = Math.abs(Math.abs(wrap(now.pos[p].lon - q.lon)) - deg); if (o < 2.2) { const later = Math.abs(Math.abs(wrap(lon(p, ut + .5) - q.lon)) - deg); contacts.push({ p, n, deg, verb, o, closing: later < o, w: (deg === 60 || deg === 120 ? .8 : 1) * (2.4 - o) * (['Uranus', 'Neptune', 'Pluto', 'Saturn', 'Jupiter'].includes(p) ? 1.7 : 1) * (['Sun', 'Moon', 'Ascendant', 'Midheaven'].includes(n) ? 1.5 : 1) }); }
   }
-  contacts.sort((a, b) => b.w - a.w).splice(7);
-  contacts.forEach(c => say('modern', `${c.p} in the sky ${c.verb} natal ${c.n} (${c.deg}°), ${Math.floor(c.o)}°${String(Math.floor(c.o % 1 * 60)).padStart(2, '0')}′ from exact and ${c.closing ? 'closing' : 'parting'}`));
+  contacts.sort((a, b) => b.w - a.w);
+  contacts.forEach(c => say('modern', `${c.p} in the sky ${c.verb} natal ${c.n} (${c.deg}°), ${Math.floor(c.o)}°${String(Math.floor(c.o % 1 * 60)).padStart(2, '0')}′ from exact and ${c.closing ? 'closing' : 'parting'}`)); contacts.splice(7);
   // the Moon's appointments today
   const moon = [];
   for (const [n, q] of Object.entries(natal.pos)) for (const [deg, verb] of ASPECTS) for (const s of deg % 180 ? [1, -1] : [1]) { const f = t => wrap(lon('Moon', t) - q.lon - s * deg), a = f(m0), b = f(m0 + 1); if (a < 0 && b >= 0 && b - a < 20) { let lo = m0, hi = m0 + 1; for (let k = 0; k < 14; k++) { const c = (lo + hi) / 2; f(c) < 0 ? lo = c : hi = c; } moon.push({ ut: lo, n, verb }); } }
@@ -46,12 +46,8 @@ export function dossier(natal, ut, here, conv, live = false) {
   say('bazi', `Day pillar today is ${byId.bazi.read(noon).facts[2][1]}; to a day master of ${byId.bazi.read(natal).facts[2][1]} it is ${TEN[rel][0]}: ${TEN[rel][1]}. ${[branch(pn.day.branch, pb.year.branch, 'birth-year'), branch(pn.day.branch, pb.day.branch, 'birth-day')].filter(Boolean).join('. ')}`);
   // the day counts
   const mb = maya(natal.jdn), mn = maya(jdn); say('maya', `Today is ${byId.maya.read(now).head}, born on ${byId.maya.read(natal).head}. Day ${mod(days, 260) + 1} of the ${ordinal(Math.floor(days / 260) + 1)} sacred round of this life; ${mb.name === mn.name ? 'the birth sign itself returns today' : `${mod(mb.name - mn.name, 20)} days until the birth sign returns`}`);
-  say('aztec', `Tonalli today ${byId.aztec.read(now).head}; at birth ${byId.aztec.read(natal).head}`);
-  const w = pawukon(jdn), wb = pawukon(natal.jdn); say('balinese', `Today ${byId.balinese.read(now).head}; otonan in ${mod(wb.i - w.i, 210) || 'zero days, it is today,'} ${mod(wb.i - w.i, 210) ? 'days' : ''}`);
-  say('javanese', `Today ${byId.javanese.read(now).head}, birth ${byId.javanese.read(natal).head}; weton returns in ${mod(natal.jdn - jdn, 35)} days`);
-  say('akan', `${byId.akan.read(now).facts[1].slice(1).filter(Boolean).join('. ')}. Soul name ${byId.akan.read(natal).head}`);
-  for (const id of ['burmese', 'thai', 'sukuyo', 'hawaiian', 'malagasy', 'ninestar', 'tibetan', 'jewish', 'persian', 'babylon', 'egypt', 'celtic', 'dreamspell', 'korean', 'ethiopian']) say(id, `Birth: ${byId[id].read(natal).head}. Today: ${byId[id].read(now).head}`);
-  for (const id of ['humandesign', 'uranian', 'ziwei', 'lilly', 'hellenistic', 'vietnamese']) say(id, `Birth: ${byId[id].read(natal).head}`);
+  const w = pawukon(jdn), wb = pawukon(natal.jdn); say('balinese', `Otonan in ${mod(wb.i - w.i, 210) || 'zero days, it is today,'} ${mod(wb.i - w.i, 210) ? 'days' : ''}`);
+  say('javanese', `Weton returns in ${mod(natal.jdn - jdn, 35)} days`);
   // year lords
   if (natal.timeKnown && ut > natal.ut) {
     const h = Math.floor(age) % 12, s = mod(sign(natal.ang.asc) + h, 12); say('hellenistic', `Age ${Math.floor(age)} is a ${ordinal(h + 1)} house year, of ${HOUSE[h]}. Lord of the year is ${RULERS[s]}, now in ${SIGNS[sign(now.pos[RULERS[s]].lon)]}`);
@@ -62,59 +58,51 @@ export function dossier(natal, ut, here, conv, live = false) {
   const sm = natal.pos.Sun.lon + wrap(natal.pos.Moon.lon - natal.pos.Sun.lon) / 2, dial = PLANETS.filter(p => p !== 'Moon' && now.pos[p]).map(p => [p, Math.abs(mod(now.pos[p].lon - sm + 22.5, 45) - 22.5)]).sort((a, b) => a[1] - b[1])[0]; if (dial[1] < 1.2) say('uranian', `${dial[0]} strikes the native’s Sun/Moon midpoint on the 90° dial, ${Math.round(dial[1] * 60)} arcminutes from exact`);
   const next = conv?.peaks.filter(p => p.ut > ut).sort((a, b) => a.ut - b.ut)[0], last = conv?.peaks.filter(p => p.ut < ut).sort((a, b) => b.ut - a.ut)[0];
   const back = PLANETS.filter(p => p !== 'Sun' && p !== 'Moon' && now.pos[p] && wrap(lon(p, ut + .5) - now.pos[p].lon) < 0);
-  return { now, jdn, age, days, contacts, moon, lines: L, hours: planetaryHours(jdn, here), next, last, back, here, live };
+  return { now, jdn, age, days, contacts, moon, lines: L, hours: planetaryHours(jdn, here), next, last, back, here, live, turns: (conv?.events ?? []).filter(e => Math.abs(e.ut - ut) < 75).sort((a, b) => a.ut - b.ut) };
 }
 
-const PLACES = ['a stairwell between floors', 'a kitchen after the meal', 'a queue that does not move', 'a parked car', 'the back row of a room', 'a shop about to close', 'a bridge or a crossing', 'a laundry line or a wardrobe', 'a table set for one too many', 'a waiting room', 'a garden in poor light', 'a corridor with one lamp out', 'a market stall'];
-const MATTER = ['salt and glass', 'wet wool', 'copper coins', 'torn paper', 'candle wax', 'bread', 'thread and buttons', 'ink', 'broken crockery', 'oranges', 'old photographs', 'rainwater', 'black tea', 'a borrowed coat', 'string'];
-const FIGURES = ['a person who shares a name with one of your dead', 'a child who stares', 'someone carrying something too large', 'a person with a bandaged hand', 'a woman counting under her breath', 'a man who apologises first', 'someone you wronged slightly', 'a person wearing two watches', 'an old colleague', 'a neighbour you have never spoken to', 'someone singing badly'];
-const PAIRS = [['maya', 'aztec'], ['jyotish', 'bazi'], ['ninestar', 'tibetan'], ['balinese', 'javanese'], ['persian', 'hellenistic'], ['sukuyo', 'jyotish'], ['akan', 'malagasy'], ['burmese', 'thai'], ['maya', 'dreamspell'], ['hawaiian', 'babylon']];
-function threeHours(d) { // the hours are chosen here: those the Moon calls in, then the kind and the cruel, one of them always after dark
-  const open = d.hours.filter(x => !d.live || x.to > d.now.ut + .01), rank = x => (d.moon.some(q => q.ut >= x.from && q.ut < x.to) ? 4 : 0) + ({ Venus: 2, Mars: 1.6, Saturn: 1.4, Jupiter: 1.2 }[x.ruler] ?? 0) + (x.i > 17 ? -3 : 0), by = [...open].sort((a, b) => rank(b) - rank(a)), night = by.find(x => !x.day), got = [night, ...by.filter(x => x !== night)].filter(Boolean).slice(0, 3); return got.sort((a, b) => a.i - b.i);
-}
-export function seancePrompt(d, natal, birth) {
-  const seed = natal.jdn * 31 + d.jdn * 17, pick = (a, k) => a[mod(Math.floor(seed / k) + seed, a.length)], scene = { place: pick(PLACES, 7), matter: pick(MATTER, 11), figure: pick(FIGURES, 13) };
-  const two = [PAIRS[mod(seed, 10)], PAIRS[mod(seed + 1 + mod(seed, 7), 10)]], ids = new Set(['modern', 'jyotish', 'bazi', ...two.flat()]), o = outOfTrue(d), tz = d.here.tz, h = threeHours(d).map(x => `${x.i}: ${clock(x.from, tz)} to ${clock(x.to, tz)}, ${x.ruler}`).join('\n'), wd = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.now.dow];
-  return `You are Mother Perihelion, proprietor of Perihelion & Daughters, a vibe alignment shop on the main street of a frontier town under a strange sky. You true people the way a wheelwright trues wheels. Thirty astrologers lodge upstairs and disagree. You have three daughters: Syzygy, eldest, who agrees with nobody; Apsis, who keeps the ledger; Nadir, youngest, who walks the ground barefoot. A customer is on the bench, ${o.deg}° out of true${o.worst ? `, with ${o.worst.p} leaning on their natal ${o.worst.n}` : ''}. You now write their work order for one day.
+const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], look = { nearLines: m => lineOffsets(m, m.place.lat, m.place.lon) };
+const spoken = (t, m) => { try { const r = t.read(m, look); return `${r.head}. ${r.facts.map(([k, v, w]) => `${k}: ${v}${w ? ` (${w})` : ''}`).join('; ')}`; } catch { return 'no reading for this date'; } };
+export function seancePrompt(d, natal, birth, below = []) { // every reading, whole, and then plainly what is wanted
+  const tz = d.here.tz, lines = id => d.lines.filter(l => l.id === id).map(l => `\nBetween the two: ${l.t}`).join('');
+  return `You are Mother Perihelion. You can see the True Vibes: the one real condition of a person, whole, as the cosmos holds it. Every astrological tradition ever devised has caught a part of it, through its own keyhole, and taken the part for the whole. You see what they were all looking at.
 
-THE CUSTOMER
-Born ${dateName(natal.jdn)}${natal.timeKnown ? ` at ${clock(natal.ut, birth.place.tz)}` : ', hour unknown'} in ${birth.place.name}, ${birth.place.country}. ${d.days.toLocaleString('en-US')} days old, in year ${Math.floor(d.age) + 1} of life.
-Sun ${SIGNS[sign(natal.pos.Sun.lon)]}, Moon ${SIGNS[sign(natal.pos.Moon.lon)]}${natal.timeKnown ? `, ${SIGNS[sign(natal.ang.asc)]} rising` : ''}.
+Below is what ${TRADITIONS.length + below.length} of them report of one person, at birth and on the day in question. Take it all in. Each report is a partial, distorted sighting of the same single thing. Work out what that thing must be, such that every one of these sightings would follow from it, the contradictions included. That is this person's True Vibe today. Tell them what it is.
+
+THE PERSON
+Born ${dateName(natal.jdn)}${natal.timeKnown ? ` at ${clock(natal.ut, birth.place.tz)}` : ', hour unknown (noon is assumed, so distrust rising signs and houses)'} in ${birth.place.name}, ${birth.place.country}. Age ${Math.floor(d.age)}.
 
 THE DAY
-${wd}, ${dateName(d.jdn)}, from ${d.here.name}.${d.live ? ` It is now ${clock(d.now.ut, tz)}. Everything you foretell lies after this minute.` : ''} ${d.back.length ? `Moving backward: ${d.back.join(', ')}.` : 'No planet moves backward.'}${d.next ? ` The next great convergence of this life falls near ${utName(d.next.ut)}: ${d.next.events.slice(0, 3).map(e => e.title).join(', ')}.` : ''}
+${WD[d.now.dow]}, ${dateName(d.jdn)}, in ${d.here.name}.${d.live ? ` It is now ${clock(d.now.ut, tz)}, and predictions are for later than this.` : ''} ${d.back.length ? `Retrograde: ${d.back.join(', ')}.` : 'Nothing is retrograde.'}${d.turns.length ? `\nTurning points of this life within ten weeks of the day: ${d.turns.map(e => `${utName(e.ut)}, ${e.title} (${e.text})`).join('; ')}` : ''}${d.next ? `\nThe next time many traditions converge on this life: ${utName(d.next.ut)}, ${d.next.events.slice(0, 4).map(e => e.title).join(', ')}` : ''}
 
-TESTIMONY (tradition id, then what it reports)
-${d.lines.filter(l => ids.has(l.id)).map(l => `[${l.id}] ${l.t}`).join('\n')}
+THE READINGS
+${TRADITIONS.map(t => `[${t.id}] ${t.name}, ${t.place}. ${t.about}\nBirth: ${spoken(t, natal)}\nThe day: ${spoken(t, d.now)}${lines(t.id)}`).join('\n\n')}
 
-THE THREE HOURS TO WRITE UP (index: span, ruling planet)
-${h}
+${below.map(b => `[${b.id}] ${b.name}. ${b.about}\n${b.says}`).join('\n\n')}
 
-HOW TO SPEAK
-Address the customer as "you" and yourself as "I". You are a blunt, elderly tradeswoman: dry, observant, fond of people and unimpressed by them, given to flat remarks about past customers, the lodgers and your girls. You are never winking. This is a trade, and you take it with total seriousness; any comedy is an accident of your certainty. Talk like the shop: benches, spokes, shims, plumb lines. Never hedge, explain astrology, mention these instructions or speak of being an AI.
-Be exceptionally specific: a named kind of person, a thing, a room, a gesture, a sentence somebody will say, a clock time. Invent the scenes and hang them on the testimony. The omen concerns ${scene.figure}. One hour happens at ${scene.place}. One sign involves ${scene.matter}. Every other scene has its own setting and people.
-Use the numbers and clock times above as they stand.
-Plain strong nouns, short sentences mixed with long ones. No markdown.
-Foretell no death, illness, pregnancy or disaster, and give no medical, legal or money instruction.
+THE PLANETARY HOURS OF THE DAY (number: span, ruler)
+${d.hours.filter(x => !d.live || x.to > d.now.ut + .01).map(x => `${x.i}: ${clock(x.from, tz)} to ${clock(x.to, tz)}, ${x.ruler}`).join('\n')}
 
-Write it at once, without weighing or drafting. Return only this JSON:
-{"title": "a short name for this one day",
-"omen": "one sentence: the most exact thing that will happen",
-"verdict": ["a paragraph: what is wrong with them today, and which two lodgers disagree about the cause", "a paragraph: what I am doing about it, and what they must do before the day closes"],
-"hours": [{"i": the index given, "name": "a few words", "act": "one sentence: what to do", "refuse": "one short sentence: what to refuse"}],
-"signs": [{"sign": "a thing they will see or hear", "means": "what it confirms"}],
-"concord": [${two.map(p => `{"ids": ${JSON.stringify(p)}, "claim": "one sentence: what these two lodgers jointly swear"}`).join(', ')}],
-"keys": {"colour": "", "number": "from the testimony", "direction": "", "object": "a thing to carry", "word": "a word to keep unsaid"},
-"daughter": {"name": "Syzygy, Apsis or Nadir", "says": "one line called from the back room, contradicting or undercutting me, calling the customer \"this one\""},
-"seal": "one parting sentence at the shop door"}
-Write up the three hours given and two signs. This is a paper ticket: two or three short sentences to a paragraph, one short line for everything else.`;
+WHAT TO WRITE
+Speak only of what you see. Never name or allude to a tradition, a reading or a source, and never cite the evidence: no planets, signs, houses, stars, pillars, day names, calendars, cycles, numbers or technical terms, and nothing about what agrees or disagrees. Those are the keyholes, and you are describing the room. If a sentence could be traced to one report, it is not yet the answer.
+Name one thing, the heart of it, that nobody else has told them. Everything else you write follows from that one thing.
+You are blunt, elderly, certain and fond of people, and you are entirely serious. You do not argue for what you see. The True Vibe is a fact about how the cosmos is holding this person, and you report it as a fact: strange, exact, and a little inconvenient to hear. Do not liken them to an object or a role, do not compliment them, and do not describe bodily sensations or inner peace. Then be exact about how it shows in ordinary life, in behavior other people have noticed. If a sentence would suit most people, or could be printed on a card, throw it out and say the thing only this person would wince at. Speak to them as "you".
+You do not know their job, family, partner or gender, so do not supply them. No predictions of death, illness, pregnancy or disaster, and no medical, legal or financial advice. Never have them give away money, cards, keys or valuables, or sign anything.
+
+Return only this JSON, with no markdown, about 200 words in all:
+{"title": "the name of their True Vibe today",
+"alignment": ["what their True Vibe is, in one or two sentences", "how they have come out of line with it, and how that has been showing"],
+"predictions": [{"hour": planetary hour number, "text": "one or two sentences: an ordinary thing that will really happen to them then, particular enough that they could check it, and what it shows them about their True Vibe"}],
+"correction": "the one physical act, with something they already have, that puts them back in line today, and exactly how to do it",
+"daughter": {"name": "Syzygy, Apsis or Nadir", "says": "a one-line heckle from a daughter in the back room, speaking of the customer as they"}}
+Give three predictions, in order of time, at hours when people are awake. They should be believable as an actual day in the city named above: small, recognizable, exact, never staged or surreal.`;
 }
 export function mend(text) { // a voice cut off mid-sentence still leaves everything it finished saying
   const t = text.slice(Math.max(0, text.indexOf('{'))); try { return JSON.parse(t.slice(0, t.lastIndexOf('}') + 1)); } catch {}
   for (let end = t.length, tries = 0; end > 0 && tries < 80; tries++) { end = Math.max(t.lastIndexOf('}', end - 1), t.lastIndexOf(']', end - 1), t.lastIndexOf('"', end - 1)); if (end < 0) break; const cut = t.slice(0, end + 1), stack = []; let str = false; for (let i = 0; i < cut.length; i++) { const c = cut[i]; if (str) { if (c === '\\') i++; else if (c === '"') str = false; } else if (c === '"') str = true; else if (c === '{' || c === '[') stack.push(c === '{' ? '}' : ']'); else if (c === '}' || c === ']') stack.pop(); } if (str) continue; try { return JSON.parse(cut + stack.reverse().join('')); } catch {} }
   return null;
 }
-export function readSeance(r) { // the title, the omen and the verdict must be there; the rest may be missing
-  const str = x => typeof x === 'string' && x.trim(), ok = r && str(r.title) && str(r.omen) && Array.isArray(r.verdict) && r.verdict.length && r.verdict.every(str) && true; if (!ok) return null; r = { hours: [], signs: [], concord: [], ...r };
-  return { title: r.title, omen: r.omen, verdict: r.verdict.slice(0, 4), hours: r.hours.filter(h => Number.isInteger(+h?.i) && +h.i >= 0 && +h.i < 24 && str(h.act)).map(h => ({ i: +h.i, name: String(h.name ?? ''), act: h.act, refuse: str(h.refuse) || '' })).sort((a, b) => a.i - b.i).slice(0, 5), signs: r.signs.filter(s => str(s?.sign)).map(s => ({ sign: s.sign, means: String(s.means ?? '') })).slice(0, 4), concord: r.concord.filter(c => str(c?.claim) && Array.isArray(c.ids)).map(c => ({ claim: c.claim, ids: [...new Set(c.ids)].filter(i => byId[i]) })).filter(c => c.ids.length).slice(0, 5), keys: Object.fromEntries(['colour', 'number', 'direction', 'object', 'word'].filter(k => r.keys?.[k] != null).map(k => [k, String(r.keys[k]).slice(0, 60)])), daughter: str(r.daughter?.says) ? { name: Object.keys(GIRLS).find(g => String(r.daughter.name).includes(g)) ?? 'Syzygy', says: r.daughter.says.replace(/^[“"]|[”"]$/g, '') } : null, seal: str(r.seal) || '' };
+export function readSeance(r) { // the title and the alignment must be there; the rest may be missing
+  const str = x => typeof x === 'string' && x.trim(), A = [r?.alignment].flat().filter(str); if (!r || !str(r.title) || !A.length) return null;
+  return { title: r.title, alignment: A.slice(0, 4), hours: (Array.isArray(r.predictions) ? r.predictions : []).filter(h => Number.isInteger(+h?.hour) && +h.hour >= 0 && +h.hour < 24 && str(h.text)).map(h => ({ i: +h.hour, text: h.text })).sort((a, b) => a.i - b.i).slice(0, 5), correction: str(r.correction) || '', daughter: str(r.daughter?.says) ? { name: Object.keys(GIRLS).find(g => String(r.daughter.name).includes(g)) ?? 'Syzygy', says: r.daughter.says.replace(/^[“"]|[”"]$/g, '') } : null };
 }
