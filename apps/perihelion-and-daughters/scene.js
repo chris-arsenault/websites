@@ -8,7 +8,7 @@ const { Deck, OrbitView, LightingEffect, AmbientLight, DirectionalLight, SimpleM
 export const COLOR = { Sun: [255, 200, 61], Moon: [243, 238, 255], Mercury: [140, 222, 240], Venus: [255, 150, 185], Mars: [255, 88, 52], Jupiter: [255, 165, 84], Saturn: [222, 200, 128], Uranus: [98, 228, 196], Neptune: [125, 170, 255], Pluto: [205, 150, 255] };
 export const GLYPH = { Sun: '☉', Moon: '☽', Mercury: '☿', Venus: '♀', Mars: '♂', Jupiter: '♃', Saturn: '♄', Uranus: '♅', Neptune: '♆', Pluto: '♇' };
 export const SIGN_GLYPH = [...'♈♉♊♋♌♍♎♏♐♑♒♓'];
-export const ASPECT = { 0: ['joins', [255, 205, 90]], 60: ['aids', [98, 228, 196]], 90: ['contests', [255, 84, 54]], 120: ['blesses', [130, 172, 255]], 180: ['opposes', [255, 120, 178]] };
+export const ASPECT = { 0: ['conjunction', [255, 205, 90]], 60: ['sextile', [98, 228, 196]], 90: ['square', [255, 84, 54]], 120: ['trine', [130, 172, 255]], 180: ['opposition', [255, 120, 178]] };
 export const LENSES = ['sky', 'web', 'descent', 'fortune', 'life', 'cloud', 'strings', 'volts'];
 const GILT = [246, 188, 62], RED = [255, 84, 54], BONE = [250, 226, 214], NIGHT = [14, 12, 62];
 const ENAMEL = [[142, 40, 44], [28, 104, 86], [104, 78, 158], [30, 78, 158]];

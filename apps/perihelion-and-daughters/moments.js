@@ -38,33 +38,33 @@ export async function findMoments(m, { sex } = {}) {
 
   // --- Western returns and transits
   const transit = (p, deg, target, title, text, w, tid = 'modern') => T[p] && hits(T[p], mod(target + deg, 360)).filter(g => deg || target !== N[p]?.lon || g[0] > m.ut + 550).forEach((g, i) => add(g[Math.floor(g.length / 2)], tid, title(i), text(i) + (g.length > 1 ? ` Exact ${g.length} times.` : ''), w, { passes: g, look: p }));
-  transit('Saturn', 0, N.Saturn.lon, i => `${ordinal(i + 1)} Saturn return`, i => ['Saturn is back where it was at your birth for the first time. The end of borrowed adulthood and the start of your own.', 'Saturn closes its second lap. Harvest: what the last thirty years were for.', 'A third Saturn return. Few see it; read as wisdom and release.'][i] ?? '', 10);
-  transit('Saturn', 180, N.Saturn.lon, () => 'Saturn opposite its birth place', () => 'The halfway point of a Saturn cycle. A test of what was started fourteen years ago.', 5);
+  transit('Saturn', 0, N.Saturn.lon, i => `${ordinal(i + 1)} Saturn return`, i => ['Saturn returns to its natal place for the first time. Adulthood begins in earnest, and what was borrowed is given back.', 'The second return. Harvest: what the last thirty years were for.', 'The third return: wisdom and release.'][i] ?? '', 10);
+  transit('Saturn', 180, N.Saturn.lon, () => 'Saturn opposition', () => 'The midpoint of the Saturn cycle. A test of what was started fourteen years ago.', 5);
   transit('Uranus', 180, N.Uranus.lon, () => 'Uranus opposition', () => 'Whatever was postponed now breaks the door.', 9);
-  transit('Uranus', 0, N.Uranus.lon, () => 'Uranus return', () => 'Uranus finishes its 84-year lap. A second, freer birth.', 10);
+  transit('Uranus', 0, N.Uranus.lon, () => 'Uranus return', () => 'Uranus returns to its natal place after 84 years. A second, freer birth.', 10);
   transit('Neptune', 90, N.Neptune.lon, () => 'Neptune square', () => 'Certainties blur. Disillusion that makes room for something truer.', 6);
-  transit('Neptune', 180, N.Neptune.lon, () => 'Neptune opposition', () => 'Half of Neptune’s 165-year orbit. Loosening and forgiveness.', 7);
+  transit('Neptune', 180, N.Neptune.lon, () => 'Neptune opposition', () => 'Neptune stands opposite its natal place. Loosening and forgiveness.', 7);
   if (N.Pluto) transit('Pluto', 90, N.Pluto.lon, () => 'Pluto square', () => 'A reckoning with power. Something is taken so that something can be held.', 7);
   transit('Jupiter', 0, N.Jupiter.lon, i => `${ordinal(i + 1)} Jupiter return`, () => 'A twelve-year cycle of growth begins again.', 4);
   const points = [['Sun', N.Sun.lon, 'your sense of self'], ['Moon', N.Moon.lon, 'home and feeling'], ...(m.timeKnown ? [['Ascendant', m.ang.asc, 'body and direction'], ['Midheaven', m.ang.mc, 'work and standing']] : [])];
-  for (const [n, l, what] of points) for (const [p, verb, w] of [['Pluto', 'remakes', 9], ['Neptune', 'dissolves', 7], ['Uranus', 'overturns', 8], ['Saturn', 'tests', 5]]) transit(p, 0, l, () => `${p} meets your ${n}`, () => `${p} ${verb} ${what}.`, w);
+  for (const [n, l, what] of points) for (const [p, verb, w] of [['Pluto', 'remakes', 9], ['Neptune', 'dissolves', 7], ['Uranus', 'overturns', 8], ['Saturn', 'tests', 5]]) transit(p, 0, l, () => `${p} conjunct your ${n}`, () => `${p} ${verb} ${what}.`, w);
   await idle();
-  const nodeRate = -1934.136261 / 36525; for (let k = 1; k < 6; k++) add(m.ut + k * 360 / -nodeRate, 'modern', `${ordinal(k)} nodal return`, 'The Moon’s nodes come back to their birth degree after 18.6 years. A return to the main road.', 5);
+  const nodeRate = -1934.136261 / 36525; for (let k = 1; k < 6; k++) add(m.ut + k * 360 / -nodeRate, 'modern', `${ordinal(k)} nodal return`, 'The lunar nodes return to their natal degree. Your direction in life comes up for renewal.', 5);
 
   // --- secondary progressions: one day of sky for one year of life
   const prog = a => m.ut + a, pf = (n, a) => lon(n, prog(a)); let ph = mod(pf('Moon', 0) - pf('Sun', 0), 360), ss = signOf(pf('Sun', 0)), turns = 0;
   for (let a = .1; a < LIFE; a += .1) {
     const s = pf('Sun', a), l = pf('Moon', a), q = mod(l - s, 360);
-    if (q < ph - 180) add(age(a), 'modern', 'Progressed new Moon', 'In the progressed chart, where a day stands for a year, a thirty-year chapter closes and a new one opens in the dark.', 8);
+    if (q < ph - 180) add(age(a), 'modern', 'Progressed new Moon', 'One thirty-year chapter closes, and a new one opens in the dark.', 8);
     if (ph < 180 && q >= 180) add(age(a), 'modern', 'Progressed full Moon', 'The chapter begun at the last progressed new Moon reaches full light.', 7);
-    if (signOf(s) !== ss) { ss = signOf(s); add(age(a), 'modern', `Progressed Sun enters ${SIGNS[ss]}`, `The slow inner Sun changes sign, which it does about three times in a life.`, 6); }
+    if (signOf(s) !== ss) { ss = signOf(s); add(age(a), 'modern', `Progressed Sun enters ${SIGNS[ss]}`, `Your progressed Sun changes sign, and sets the tone of the next thirty years.`, 6); }
     ph = q;
   }
   await idle();
 
   // --- eclipses touching the birth chart
   const near = (l, orb) => points.map(([n, x]) => [n, Math.min(Math.abs(wrap(l - x)), Math.abs(wrap(l - x + 180)))]).filter(x => x[1] < orb).sort((a, b) => a[1] - b[1])[0];
-  let e = A.SearchGlobalSolarEclipse(time(m.ut)); for (let i = 0; e.peak.ut < end && i < 280; i++) { const n = near(lon('Sun', e.peak.ut), 1.2); if (n) add(e.peak.ut, 'babylon', `Solar eclipse on your ${n[0]}`, `${e.kind === 'annular' ? 'An' : 'A'} ${e.kind} eclipse within ${n[1].toFixed(1)}° of your birth ${n[0]}. Eclipses were the loudest omens of the ancient world.`, e.kind === 'partial' ? 4 : 6, { look: 'Sun' }); e = A.NextGlobalSolarEclipse(e.peak); if (i % 60 === 59) await idle(); }
+  let e = A.SearchGlobalSolarEclipse(time(m.ut)); for (let i = 0; e.peak.ut < end && i < 280; i++) { const n = near(lon('Sun', e.peak.ut), 1.2); if (n) add(e.peak.ut, 'babylon', `Solar eclipse on your ${n[0]}`, `${e.kind === 'annular' ? 'An' : 'A'} ${e.kind} eclipse within ${n[1].toFixed(1)}° of your birth ${n[0]}. No omen was read more gravely.`, e.kind === 'partial' ? 4 : 6, { look: 'Sun' }); e = A.NextGlobalSolarEclipse(e.peak); if (i % 60 === 59) await idle(); }
   let u = A.SearchLunarEclipse(time(m.ut)); for (let i = 0; u.peak.ut < end && i < 280; i++) { const n = u.kind === 'total' && near(lon('Moon', u.peak.ut), 1); if (n) add(u.peak.ut, 'babylon', `Lunar eclipse on your ${n[0]}`, `A total eclipse of the Moon within ${n[1].toFixed(1)}° of your birth ${n[0]}.`, 5, { look: 'Moon' }); u = A.NextLunarEclipse(u.peak); }
   await idle();
 
@@ -74,21 +74,21 @@ export async function findMoments(m, { sex } = {}) {
     const f = signOf(L.fortune);
     for (let t = m.ut, g = 0; t < end && g < 12; g++) {
       const len = Y[s] * 360, peak = [0, 9].includes(mod(s - f, 12));
-      if (g) add(t, 'hellenistic', `New chapter of Spirit: ${SIGNS[s]}`, `Zodiacal releasing hands your life’s work to ${RULERS[s]} for ${Y[s]} years.${peak ? ' This sign is prominent from Fortune, and Valens names it a peak.' : ''}`, peak ? 10 : 8);
-      let q = s, x = t, k = 0, loosed = false; while (x < t + len) { if (k === 12 && !loosed) { q = (s + 6) % 12; loosed = true; add(x, 'hellenistic', 'Loosing of the bond', `Halfway through the ${SIGNS[s]} chapter the count jumps to the opposite sign, ${SIGNS[q]}. What was fastened comes undone, and the road turns.`, 8); } x += Y[q] * 30; q = (q + 1) % 12; k++; }
+      if (g) add(t, 'hellenistic', `Spirit releases to ${SIGNS[s]}`, `Zodiacal releasing hands your life’s work to ${RULERS[s]} for ${Y[s]} years.${peak ? ' This sign is prominent from Fortune, and Valens names it a peak.' : ''}`, peak ? 10 : 8);
+      let q = s, x = t, k = 0, loosed = false; while (x < t + len) { if (k === 12 && !loosed) { q = (s + 6) % 12; loosed = true; add(x, 'hellenistic', 'Loosing of the bond', `The releasing leaps from ${SIGNS[s]} to its opposite, ${SIGNS[q]}. What was fastened comes undone, and the road turns.`, 8); } x += Y[q] * 30; q = (q + 1) % 12; k++; }
       t += len; s = (s + 1) % 12;
     }
     // --- Persian firdaria
     const day = [['Sun', 10], ['Venus', 8], ['Mercury', 13], ['Moon', 9], ['Saturn', 11], ['Jupiter', 12], ['Mars', 7]], order = [...(m.day ? day : [...day.slice(3), ...day.slice(0, 3)]), ['the North Node', 3], ['the South Node', 2]]; let a = 0;
-    for (const [p, n] of [...order, ...order]) { if (a) add(age(a), 'persian', `${p[0].toUpperCase() + p.slice(1)} takes charge`, `${n} years under one ruler, called a firdar, in the Persian sequence.`, 5); a += n; }
+    for (const [p, n] of [...order, ...order]) { if (a) add(age(a), 'persian', `Firdar of ${p}`, `${p[0].toUpperCase() + p.slice(1)} rules the next ${n} years.`, 5); a += n; }
   }
 
   // --- Jyotish: dashas and sade sati
   const ml = m.sid('Moon') / (40 / 3), first = Math.floor(ml) % 9; let t = m.ut + (1 - ml % 1) * DASHA[first][1] * 365.25;
-  for (let i = 1; t < end; i++) { const [p, n] = DASHA[(first + i) % 9]; add(t, 'jyotish', `The years of ${p} begin`, `${n} years coloured by ${DASHA_TEXT[p]}. In India this is the ${p} mahadasha.`, 8); t += n * 365.25; }
+  for (let i = 1; t < end; i++) { const [p, n] = DASHA[(first + i) % 9]; add(t, 'jyotish', `${p} mahadasha begins`, `${n} years of ${DASHA_TEXT[p]}.`, 8); t += n * 365.25; }
   const ms = signOf(m.sid('Moon')), S = T.Saturn; let on = null, last = -1e9; const spans = [];
   for (let i = 0; i < S.v.length; i++) { const ut = S.a + i * S.step, d = mod(signOf(S.v[i] - lahiri(ut)) - ms + 1, 12); if (d < 3) { if (!on || ut - last > 400) spans.push(on = [ut, ut]); on[1] = last = ut; } }
-  spans.forEach(([a, b], i) => { if (a > S.a + 1) add(a, 'jyotish', 'Saturn’s long test begins', 'Sade Sati. Saturn enters the sign before your Moon and stays near it for about seven and a half years. He takes what is loose and teaches with what is left.', 7, { look: 'Saturn' }); add(b, 'jyotish', 'Saturn’s long test ends', 'Sade Sati is over. Saturn finally clears your Moon. The weight lifts.', 6, { look: 'Saturn' }); });
+  spans.forEach(([a, b], i) => { if (a > S.a + 1) add(a, 'jyotish', 'Sade Sati begins', 'Saturn enters the sign before your natal Moon, for seven and a half years. He takes what is loose and teaches with what is left.', 7, { look: 'Saturn' }); add(b, 'jyotish', 'Sade Sati ends', 'Saturn clears your natal Moon. The weight lifts.', 6, { look: 'Saturn' }); });
 
   // --- East Asian cycles
   const c = chineseYear(m), y0 = sexagenary(c.i), lunarY = m.jdn - J2000 >= newYear(m.greg.y) ? m.greg.y : m.greg.y - 1, animal = ANIMALS[c.branch];
@@ -145,8 +145,8 @@ export function lineOffsets(m, lat, lng) { // how far each planetary line is fro
   return out.sort((a, b) => a.off - b.off);
 }
 export const THEMES = [
-  ['Love', 'Venus', 'setting', 'Venus was setting here at your birth. The place where partners find you.'], ['Career', 'Sun', 'overhead', 'The Sun stood highest here. Visibility and recognition.'], ['Home', 'Moon', 'underfoot', 'The Moon was beneath your feet. Belonging.'],
-  ['Luck', 'Jupiter', 'rising', 'Jupiter was coming up. Confidence and open doors.'], ['Reinvention', 'Uranus', 'rising', 'Uranus was coming up. Freedom, sudden and unstable.'], ['Study', 'Mercury', 'overhead', 'Mercury stood highest. Writing, teaching and trade.'], ['Hard lessons', 'Saturn', 'overhead', 'Saturn stood highest. Heavy duty and slow reward.']];
+  ['Love', 'Venus', 'setting', 'Your Venus Descendant line. Partners find you here.'], ['Career', 'Sun', 'overhead', 'Your Sun Midheaven line. Visibility and recognition.'], ['Home', 'Moon', 'underfoot', 'Your Moon Imum Coeli line. Roots and belonging.'],
+  ['Luck', 'Jupiter', 'rising', 'Your Jupiter Ascendant line. Confidence and open doors.'], ['Reinvention', 'Uranus', 'rising', 'Your Uranus Ascendant line. Freedom, sudden and unstable.'], ['Study', 'Mercury', 'overhead', 'Your Mercury Midheaven line. Writing, teaching and trade.'], ['Hard lessons', 'Saturn', 'overhead', 'Your Saturn Midheaven line. Heavy duty and slow reward.']];
 
 // ---------- famous skies ----------
 export const FAMOUS = [

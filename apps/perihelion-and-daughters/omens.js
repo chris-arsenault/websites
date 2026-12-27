@@ -6,7 +6,7 @@ import { GIRLS } from './mother.js';
 const A = globalThis.Astronomy, YEAR = 365.2425, sign = l => Math.floor(mod(l, 360) / 30);
 export const clock = (ut, tz) => { const h = mod((ut + J2000 + .5) * 24 + zoneOffset(tz, ut), 24), t = Math.round(h * 60) % 1440; return `${Math.floor(t / 60) % 12 || 12}:${String(t % 60).padStart(2, '0')} ${t < 720 ? 'AM' : 'PM'}`; };
 const midnight = (jdn, tz) => { const n = jdn - J2000 - .5; return n - zoneOffset(tz, n - zoneOffset(tz, n) / 24) / 24; };
-const ASPECTS = [[0, 'joins'], [60, 'aids'], [90, 'contests'], [120, 'blesses'], [180, 'faces']];
+const ASPECTS = [[0, 'conjunct'], [60, 'sextile'], [90, 'square'], [120, 'trine'], [180, 'opposite']];
 const CHALDEAN = ['Saturn', 'Jupiter', 'Mars', 'Sun', 'Venus', 'Mercury', 'Moon'], WEEK = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn'];
 
 export function planetaryHours(jdn, place) {
@@ -32,11 +32,11 @@ export function dossier(natal, ut, here, conv, live = false) {
     const o = Math.abs(Math.abs(wrap(now.pos[p].lon - q.lon)) - deg); if (o < 2.2) { const later = Math.abs(Math.abs(wrap(lon(p, ut + .5) - q.lon)) - deg); contacts.push({ p, n, deg, verb, o, closing: later < o, w: (deg === 60 || deg === 120 ? .8 : 1) * (2.4 - o) * (['Uranus', 'Neptune', 'Pluto', 'Saturn', 'Jupiter'].includes(p) ? 1.7 : 1) * (['Sun', 'Moon', 'Ascendant', 'Midheaven'].includes(n) ? 1.5 : 1) }); }
   }
   contacts.sort((a, b) => b.w - a.w);
-  contacts.forEach(c => say('modern', `${c.p} in the sky ${c.verb} natal ${c.n} (${c.deg}°), ${Math.floor(c.o)}°${String(Math.floor(c.o % 1 * 60)).padStart(2, '0')}′ from exact and ${c.closing ? 'closing' : 'parting'}`)); contacts.splice(7);
-  // the Moon's appointments today
+  contacts.forEach(c => say('modern', `Transiting ${c.p} ${c.verb} natal ${c.n}, ${Math.floor(c.o)}°${String(Math.floor(c.o % 1 * 60)).padStart(2, '0')}′ from exact and ${c.closing ? 'applying' : 'separating'}`)); contacts.splice(7);
+  // the Moon's aspects today
   const moon = [];
   for (const [n, q] of Object.entries(natal.pos)) for (const [deg, verb] of ASPECTS) for (const s of deg % 180 ? [1, -1] : [1]) { const f = t => wrap(lon('Moon', t) - q.lon - s * deg), a = f(m0), b = f(m0 + 1); if (a < 0 && b >= 0 && b - a < 20) { let lo = m0, hi = m0 + 1; for (let k = 0; k < 14; k++) { const c = (lo + hi) / 2; f(c) < 0 ? lo = c : hi = c; } moon.push({ ut: lo, n, verb }); } }
-  moon.sort((a, b) => a.ut - b.ut); if (moon.length) say('modern', `The Moon keeps these appointments with the nativity today: ${moon.map(x => `${x.verb} natal ${x.n} at ${clock(x.ut, here.tz)}`).join('; ')}`);
+  moon.sort((a, b) => a.ut - b.ut); if (moon.length) say('modern', `The transiting Moon today: ${moon.map(x => `${x.verb} natal ${x.n} at ${clock(x.ut, here.tz)}`).join('; ')}`);
   // Jyotish
   const ns = m => Math.floor(m.sid('Moon') / (40 / 3)), b0 = ns(natal), n0 = ns(noon), tara = TARA[mod(n0 - b0, 27) % 9]; say('jyotish', `Moon today in ${NAKSHATRAS[n0][0]}, ${ordinal(mod(n0 - b0, 27) + 1)} star from birth star ${NAKSHATRAS[b0][0]}: tara ${tara[0]}, ${tara[1]}. Moon is in the ${ordinal(mod(sign(noon.sid('Moon')) - sign(natal.sid('Moon')), 12) + 1)} house from the birth Moon`);
   const ml = natal.sid('Moon') / (40 / 3), first = Math.floor(ml) % 9; let t = natal.ut - (ml % 1) * DASHA[first][1] * 365.25, i = first; if (ut > natal.ut) { while (t + DASHA[i][1] * 365.25 < ut) { t += DASHA[i][1] * 365.25; i = (i + 1) % 9; } let j = i, u = t; const sub = () => DASHA[i][1] * DASHA[j][1] / 120 * 365.25; while (u + sub() < ut) { u += sub(); j = (j + 1) % 9; } say('jyotish', `Mahadasha of ${DASHA[i][0]}, inner period of ${DASHA[j][0]} until ${utName(u + sub())}`); }
