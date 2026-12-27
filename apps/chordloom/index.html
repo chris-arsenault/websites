@@ -31,55 +31,58 @@
       </div>
     </div>
   </header>
+
   <main class="wrap">
-    <section class="arrange" aria-labelledby="title">
-      <div class="row heading">
-        <h2 id="title">Arrangement</h2><span id="count"></span>
-        <div class="row history">
-          <button id="undo" data-icon="undo" aria-label="Undo"></button>
-          <button id="redo" data-icon="redo" aria-label="Redo"></button>
-          <button id="clear" data-icon="trash" aria-label="Clear progression"></button>
+    <div class="row heading">
+      <div class="row options">
+        <button class="outline" id="key" data-icon="key"><b></b><i data-icon="down"></i></button>
+        <button class="outline" id="style" data-icon="style"><b></b><i data-icon="down"></i></button>
+      </div>
+      <div class="row history">
+        <button id="resume" hidden>Resume</button>
+        <button id="undo" data-icon="undo" aria-label="Undo"></button>
+        <button id="redo" data-icon="redo" aria-label="Redo"></button>
+        <button id="clear" data-icon="trash" aria-label="Clear progression"></button>
+      </div>
+      <nav class="row" aria-label="Chord collection">
+        <button data-tab="next" data-icon="route">Chord cloud</button>
+        <button data-tab="key" data-icon="scale">In key</button>
+        <button data-tab="all" data-icon="library">Library</button>
+        <button id="search" data-icon="search" aria-label="Search chords"></button>
+      </nav>
+    </div>
+    <section id="canvas" aria-label="Build a progression">
+      <div class="row overview">
+        <span id="count"></span><div class="row" id="map" aria-label="Jump to chord"></div>
+        <button id="append" data-icon="add">Continue</button>
+      </div>
+      <div class="stage">
+        <div id="origin">
+          <div id="intro">
+            <div class="seal"><img src="mark.svg" alt=""></div>
+            <h2>Choose your<br>first chord</h2>
+            <p>Click to listen. Click again to lock it in.</p>
+          </div>
+          <div id="track" aria-label="Your chords"><div id="lane"></div></div>
+          <div class="row" id="context"></div>
         </div>
-        <div class="row options">
-          <button class="outline" id="key" data-icon="key"><b></b><i data-icon="down"></i></button>
-          <button class="outline" id="style" data-icon="style"><b></b><i data-icon="down"></i></button>
+        <div id="fork"></div>
+        <div id="palette">
+          <div id="filters" class="row" hidden>
+            <input id="query" type="search" placeholder="Find a chord" aria-label="Find a chord">
+            <button id="root" class="outline"><b></b><i data-icon="down"></i></button>
+            <button id="family" class="outline"><b></b><i data-icon="down"></i></button>
+          </div>
+          <div id="choices"><div id="grid"></div><button class="outline" id="more" hidden>Show more</button></div>
         </div>
       </div>
-      <div id="track" aria-label="Chord timeline"><div id="lane"></div></div>
-      <div class="row under">
-        <div class="row" id="instrument" data-icon="piano">Grand piano</div>
-        <div id="context" class="row"></div>
-        <div class="row zoom">
-          <button data-icon="zoomOut" id="out" aria-label="Zoom out"></button>
-          <button id="fit" aria-label="Reset timeline zoom">100%</button>
-          <button data-icon="zoomIn" id="in" aria-label="Zoom in"></button>
-        </div>
+      <div class="row" id="inspector">
+        <div class="row" id="length"></div>
+        <div class="row" id="hint" aria-live="polite"></div>
+        <div class="row" id="voice"></div>
+        <button id="reset" data-icon="x" aria-label="Cancel preview"></button>
       </div>
     </section>
-    <div class="bench">
-      <section id="palette" aria-label="Choose a chord">
-        <nav class="row" aria-label="Chord collection">
-          <button data-tab="next" data-icon="route">Suggestions</button>
-          <button data-tab="key" data-icon="scale">In key</button>
-          <button data-tab="all" data-icon="library">Library</button>
-          <button id="search" data-icon="search" aria-label="Search chords"></button>
-        </nav>
-        <div id="filters" class="row" hidden>
-          <input id="query" type="search" placeholder="Find a chord" aria-label="Find a chord">
-          <button id="root" class="outline"><b></b><i data-icon="down"></i></button>
-          <button id="family" class="outline"><b></b><i data-icon="down"></i></button>
-        </div>
-        <div id="choices"><div id="grid"></div><button class="outline" id="more" hidden>Show more</button></div>
-        <div id="hint" aria-live="polite" class="row"></div>
-      </section>
-      <section id="inspector" aria-label="Chord inspector">
-        <div class="row panelTitle"><h2>Voicing</h2><span id="position"></span><button id="reset" data-icon="x" aria-label="Cancel preview"></button></div>
-        <div class="detail">
-          <div id="wheel" aria-label="Change chord root"></div>
-          <div id="voice"></div>
-        </div>
-      </section>
-    </div>
   </main>
   <div id="popup" role="dialog" hidden></div>
   <div id="tip" role="tooltip" hidden></div>

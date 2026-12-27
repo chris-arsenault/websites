@@ -5,7 +5,7 @@ function prompt(mode, state) {
     i + 1,
     symbol(c),
     keyName(c.k),
-    c.bars,
+    c.beats,
     c.r,
     c.q,
     c.inv,
@@ -27,7 +27,7 @@ function prompt(mode, state) {
     state.meter +
     '/4. ' +
     (state.loop ? 'Consider the seam back to the first chord.' : 'Consider the ending.') +
-    ' Rows are [position,symbol,key,bars,root,quality,inversion,tones in root order]. ' +
+    ' Rows are [position,symbol,key,beats,root,quality,inversion,tones in root order]. ' +
     JSON.stringify(sequence)
   );
 }

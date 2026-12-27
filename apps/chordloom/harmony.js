@@ -129,7 +129,7 @@ export function midiNotes({ r, q, inv }) {
   const low = 48 + mod(r + bass + 3) - 3;
   return pitches.map((p) => low + (p < bass ? mod(p - bass) : p - bass)).sort((a, b) => a - b);
 }
-export const chord = (k, r, q, bars = 1) => ({ k, r: mod(r), q, bars, inv: 0 });
+export const chord = (k, r, q, beats = 4) => ({ k, r: mod(r), q, beats, inv: 0 });
 export function inKey(k) {
   const s = scale(k);
   return [3, 4, 5].flatMap((size) =>
@@ -215,7 +215,14 @@ export function reason(c, prev, next) {
   if (dist === 0 && !dominant(c)) return prev ? 'Return home' : 'Establish home';
   if (dist === 7 && !c.q.startsWith('m')) return 'Build tension';
   if (dominant(c)) return 'Pull toward ' + rootName(mod(c.r + 5), c.k);
-  if (!prev) return 'Open away from home';
+  if (!prev) {
+    if (dist === 5) return 'Open on the fourth';
+    if (dist === 9 && c.k < 12) return 'Relative minor';
+    if (dist === 3 && c.k >= 12) return 'Relative major';
+    if (dist === 2) return 'Set up the fifth';
+    if (dist === 4) return 'Gentle opening';
+    return 'Away from home';
+  }
   if (prev.r === c.r) return 'Change the color';
   if (dist === 2) return c.q.includes('9') ? 'Soften the approach' : 'Set up the dominant';
   if (dist === 9 && c.k < 12) return 'Shift to relative minor';
@@ -227,10 +234,10 @@ export function reason(c, prev, next) {
   return 'Keep moving';
 }
 
-export function suggest(list, index, k, style, loop) {
+export function suggest(list, index, k, style, loop, meter = 4) {
   const before = list.slice(0, index);
   const prev = before.at(-1) ?? (loop && list.length > 1 ? list.at(-1) : null);
-  const bars = before.reduce((n, c) => n + c.bars, 0);
+  const bars = before.reduce((n, c) => n + c.beats, 0) / meter;
   const ending = bars % 4 >= 3 || (index === list.length - 1 && index > 0);
   const next = list[index + 1] ?? (loop && index > 0 && ending ? list[0] : null);
   const jazzy = jazzStyles.includes(style);

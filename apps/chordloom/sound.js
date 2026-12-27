@@ -50,7 +50,7 @@ export function stop() {
 // Schedule against the audio clock. UI frames merely follow it.
 export async function play(
   list,
-  { bpm = 96, meter = 4, loop = false, preview = false, tick = () => {}, done = () => {} } = {},
+  { bpm = 96, loop = false, preview = false, tick = () => {}, done = () => {} } = {},
 ) {
   stop();
   const current = run;
@@ -80,7 +80,7 @@ export async function play(
   if (run !== current) return;
   const events = list.map((c) => ({
     pitches: midiNotes(c),
-    duration: preview ? 1.55 : (c.bars * meter * 60) / bpm,
+    duration: preview ? 1.55 : (c.beats * 60) / bpm,
   }));
   const buffers = new Map();
   const indices = new Set(events.flatMap((e) => e.pitches.map(sampleIndex)));
@@ -163,7 +163,7 @@ export function midi(list, bpm, meter) {
     const pitches = midiNotes(c);
     pitches.forEach((n) => track.push(0, 144, n, 82));
     pitches.forEach((n, i) => {
-      delay(i ? 0 : 480 * meter * c.bars);
+      delay(i ? 0 : 480 * c.beats);
       track.push(128, n, 0);
     });
   }
