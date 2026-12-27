@@ -1,91 +1,97 @@
-import { section } from './physics.js';
+import { air } from './plume.js';
 
+// Optical projection of each solved annular section. Beer-Lambert
+// absorption and Planck emission along the back and front halves of a
+// ray. Exposure and the blue chemiluminescence term are display fits.
 const scale = 6;
-const radius = 10 * scale;
+const half = 10*scale;
 const image = document.createElement('canvas');
-image.width = 2 * radius;
-image.height = 42 * scale;
+image.width = 2*half;
+image.height = 44*scale;
 const ctx = image.getContext('2d');
-const frame = ctx.createImageData(image.width, image.height);
+const frame = ctx.createImageData(image.width,image.height);
+const cache = new WeakMap();
+const wavelengths = [650,550,450];
+const balance = [1,.78,1.6];
+const blue = [.038,.27,1];
 
-function smooth(a, b, x) {
-  const f = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return f * f * (3 - 2 * f);
+function project(solution) {
+  if (cache.has(solution)) return cache.get(solution);
+  const rows = solution.rows;
+  const rays = [];
+  for (const row of rows) {
+    if (row.z > .0485) break;
+    const r = row.radius;
+    const light = new Float32Array(half*3);
+    const cells = r.findIndex(value => value >= .010);
+    const edge = new Float64Array(cells);
+    for (let i=0; i<cells; i++) edge[i] = ((r[i]+r[i+1])*.5)**2;
+    for (let c=0; c<3; c++) {
+      const nm = wavelengths[c];
+      const absorption = new Float64Array(cells);
+      const source = new Float64Array(cells);
+      const band = new Float64Array(cells);
+      for (let i=0; i<cells; i++) {
+        const T = row.temperature[i];
+        const sootVolume = row.soot[i]*air.density*air.temperature/T/1800;
+        absorption[i] = 4.7*sootVolume/(nm*1e-9);
+        source[i] = balance[c]*4.3e9*(650/nm)**5/Math.expm1(1.4388e7/(nm*T));
+        band[i] = blue[c]*row.reaction[i]*18*Math.exp(-row.time/.033)*(1-Math.exp(-row.time/.007));
+      }
+      for (let x=0; x<half; x++) {
+        const impact = (x/(scale*1000))**2;
+        let depth = 0, near = 0, far = 0, through = 1;
+        for (let i=0; i<cells; i++) {
+          if (edge[i]<=impact) continue;
+          const next = Math.sqrt(edge[i]-impact);
+          const ds = next-depth;
+          const alpha = -Math.expm1(-absorption[i]*ds);
+          const contribution = source[i]*alpha + band[i]*ds;
+          far += contribution*through;
+          near = near*(1-alpha)+contribution;
+          through *= 1-alpha;
+          depth = next;
+        }
+        light[x*3+c] = near+through*far;
+      }
+    }
+    rays.push(light);
+  }
+  cache.set(solution,rays);
+  return rays;
 }
 
-// Optical approximation. Hot soot on the rich side of the reaction sheet
-// radiates a continuum. Sample Planck's law at three visible wavelengths.
-// Absolute exposure, soot concentration and blue chemiluminescence are
-// artistic fits, not predictions of a chemical kinetics solver.
-function spectrum(nm, temperature) {
-  return (650 / nm) ** 5 / Math.expm1(1.4388e7 / (nm * temperature));
+// Small lateral displacement above the curved wick in otherwise still air.
+export function axis(z,t,exposure) {
+  const sway = (a,w) => a*Math.sin(t*w)*Math.exp(-((exposure*w)**2)/24);
+  return 2.2*(1-Math.exp(-(z-4)/7))+(z/42)**2*(sway(.49,2.6)+sway(.22,5.3));
 }
 
-const red = [], green = [], blue = [], reaction = [];
-for (let i = 0; i <= 4000; i++) {
-  const ratio = i / 1000;
-  const rich = Math.max(0, ratio - 1);
-  const temperature = 1673 - 500 * rich / (1 + rich);
-  const soot = smooth(.99, 1.24, ratio) * (1 - smooth(1.55, 3.9, ratio));
-  red.push(soot * spectrum(650, temperature) * 1e6);
-  green.push(soot * spectrum(550, temperature) * 1e6);
-  blue.push(soot * spectrum(450, temperature) * 1e6);
-  reaction.push(Math.exp(-60 * (ratio - 1) ** 2));
-}
-
-const gaussian = new Float32Array(radius);
-const expose = energy => 255 * Math.sqrt(-Math.expm1(-energy));
-
-// Integrate the optically thin emission along each viewing ray. Reuse
-// each half-section by symmetry, then project around the local axis.
-export function flame(t, exposure) {
+export function flame(state,t,exposure) {
+  const {a,b,f} = state;
+  const left = project(a), right = project(b);
   const pixels = frame.data;
   pixels.fill(0);
-  for (let row = 0; row < image.height; row++) {
-    const mm = 46 - (row + .5) / scale;
-    const { ratio, width2, offset } = section(mm, t, exposure);
-    const center = Math.floor(offset * scale) + radius;
-    const fraction = offset * scale % 1;
-    const light = 2 / scale * smooth(9, 19, mm) ** 2 * 9;
-    const base = .29 * (1 - smooth(9, 16, mm)) * smooth(4, 5.2, mm);
-    for (let i = 0; i < radius; i++) gaussian[i] = Math.exp(-((i / scale) ** 2) / width2);
-
-    for (let x = 0; x < radius; x++) {
-      const peak = ratio * gaussian[x] * 1000;
-      if (peak < 600) break;
-      let r = 0, g = 0, b = 0, band = 0;
-      for (let depth = 0; depth < radius; depth++) {
-        const j = Math.floor(peak * gaussian[depth]);
-        if (j < 600) break;
-        if (j > 4000) continue;
-        const w = depth === 0 ? .5 : 1;
-        r += red[j] * w;
-        g += green[j] * w;
-        b += blue[j] * w;
-        band += reaction[j] * w;
+  for (let y=0; y<image.height; y++) {
+    const z = 48-(y+.5)/scale;
+    const v = Math.max(0,(z*.001-a.rows[0].z)/(a.rows[1].z-a.rows[0].z));
+    const i = Math.floor(v), fy = v-i;
+    const center = half+axis(z,t-a.rows[i].time,exposure)*scale;
+    for (let x=0; x<image.width; x++) {
+      const u = Math.abs(x-center);
+      if (u>=half-1) continue;
+      const k = Math.floor(u), fx = u-k;
+      const p = 4*(y*image.width+x);
+      for (let c=0; c<3; c++) {
+        const j = k*3+c;
+        const sample = row => row[j]*(1-fx)+row[j+3]*fx;
+        const l = sample(left[i])*(1-fy)+sample(left[i+1])*fy;
+        const r = sample(right[i])*(1-fy)+sample(right[i+1])*fy;
+        pixels[p+c] = 255*Math.sqrt(-Math.expm1(-(l*(1-f)+r*f)));
       }
-      // Oxygen reaching the outside of the plume consumes soot first.
-      // Narrow the luminous region as the mixture approaches burnout.
-      const burnout = smooth(15, 42, mm);
-      const edge = Math.min(1, x/(scale * 6));
-      const penetration = Math.exp(-burnout * (x/scale)**2 / Math.max(.12, 6 * (ratio-1)));
-      const darkCore = smooth(12, 19, mm + edge ** 2 * 8);
-      const emission = light * penetration * darkCore;
-      const glow = band * base * 2 / scale * (.26 + .74 * edge);
-
-      const left = (row * image.width + center - x) * 4;
-      const right = left + 8 * x;
-      pixels[right] = pixels[left] = expose(r * emission + .041 * glow);
-      pixels[right+1] = pixels[left+1] = expose(g * emission * .72 + .30 * glow);
-      pixels[right+2] = pixels[left+2] = expose(b * emission * 1.7 + glow);
-      pixels[right+3] = pixels[left+3] = 255;
-    }
-    // Fractional-pixel displacement keeps the flame contour continuous.
-    const start = row * image.width * 4;
-    for (let p = start + image.width * 4 - 1; p >= start + 4; p--) {
-      pixels[p] += fraction * (pixels[p-4] - pixels[p]);
+      pixels[p+3] = 255;
     }
   }
-  ctx.putImageData(frame, 0, 0);
+  ctx.putImageData(frame,0,0);
   return image;
 }

@@ -1,5 +1,6 @@
 import { candle, holder, melt, rimHeight } from './materials.js';
 import { drawWax } from './liquid.js';
+import { smoke } from './smoke.js';
 import { flame } from './flame.js';
 
 const canvas = document.querySelector('canvas');
@@ -77,7 +78,7 @@ function solids(pool) {
   ctx.restore();
 }
 
-export function draw(state,t,zoom,exposure) {
+export function draw(state,t,zoom,exposure,smokeTime=t,cooling=0) {
   const w = innerWidth, h = innerHeight;
   const density = Math.min(devicePixelRatio,2, 2200 / Math.max(w,h));
   const width = Math.round(w*density), height = Math.round(h*density);
@@ -88,11 +89,11 @@ export function draw(state,t,zoom,exposure) {
   ctx.imageSmoothingQuality = 'high';
   ctx.setTransform(width/w,0,0,height/h,0,0);
   const base = Math.max(h*.72, Math.min(h*.786, h-94));
-  const unit = Math.min(w/85, (base - Math.min(h*.24,Math.max(60,h*.125)))/120);
+  const unit = Math.min(w/85, (base - Math.min(h*.24,Math.max(60,h*.19)))/120);
   const rim = state.length + 18;
   const pool = rim + state.wax.level;
-  const magnification = 1 + zoom * (Math.min(h/68,w/30)/unit - 1);
-  const focus = base - unit*(pool+18);
+  const magnification = 1 + zoom * (Math.min(h/74,w/30)/unit - 1);
+  const focus = base - unit*(pool+22);
   ctx.translate(w/2, focus + zoom*(h*.47-focus));
   ctx.scale(magnification,magnification);
   ctx.translate(-w/2,-focus);
@@ -122,12 +123,15 @@ export function draw(state,t,zoom,exposure) {
     ctx.globalCompositeOperation = 'source-over';
     wick();
     ctx.globalCompositeOperation = 'screen';
-    ctx.drawImage(flame(t,exposure),-10,-46,20,42);
+    ctx.drawImage(flame(state,t,exposure),-10,-48,20,44);
     ctx.globalCompositeOperation = 'source-over';
   } else {
     wick();
+    ctx.save();
     ctx.resetTransform();
     ctx.fillStyle = '#050918d6';
     ctx.fillRect(0,0,width,height);
+    ctx.restore();
   }
+  smoke(ctx,state,t,smokeTime,exposure,cooling);
 }
