@@ -10,6 +10,12 @@ const index = (x,z) => Math.round(x)+R + (Math.round(z)+R)*N;
 const neighbours = [-1,1,-N,N];
 const clamp = (n,a,b) => Math.max(a,Math.min(b,n));
 
+// Natural convection and thermal radiation to a 20 °C room, W/mm².
+export const roomLoss = T => 1e-6*(9*(T-20)+.9*5.67e-8*((T+273)**4-293**4));
+// Voxel faces overstate the area of a wall. Averaged over direction, a
+// stepped outline is 4/pi times as long as the outline it follows.
+const wallArea = Math.PI/4;
+
 export class Wax {
   constructor(config) {
     const stock = this.stock = stocks[config.stock];
@@ -35,6 +41,7 @@ export class Wax {
     this.charge = .65*Math.PI*radius**2*12;
     this.contact = 8*radius**2; // Gaussian contact area scale, mm²
     this.reserves = config.points.map(()=>this.charge);
+    this.uptake = config.points.map(()=>0); // melt drawn in the last step, mm³
     for (let z=-R+1; z<R; z++) for (let x=-R+1; x<R; x++) {
       if (!footprint(config,x,z)) continue;
       const i = index(x,z);
@@ -75,11 +82,15 @@ export class Wax {
     return {j,volume,distance:.5,T:this.material.temperature(this.heat[j])};
   }
 
-  // Thermal diffusion between all six neighbouring faces. A substep
-  // keeps the explicit conduction stencil inside its stability bound.
+  // Thermal diffusion between all six neighbouring faces. Each face
+  // passes the same heat out of one cell and into the other, including
+  // partly filled cells at the melt front. Bare wall loses heat to air.
   conduct(dt) {
     const {heat,temp,height,stock:s} = this;
-    const alpha = s.k*.001/this.material.fusion;
+    const fusion=this.material.fusion, k0=s.k*.001;
+    // Conductance between stacked cells per unit k, for the volume of
+    // the upper one. Its limit keeps a vanishing cell stable.
+    const stacked=v=>Math.min(2/(v+depth),4*v);
     for (const {i} of this.columns) {
       const end = i+plane*Math.ceil((height[i]-base)/depth);
       for (let j=i; j<end; j+=plane)
@@ -88,14 +99,18 @@ export class Wax {
     for (const {i} of this.columns) {
       for (let k=0; k*depth<height[i]-base; k++) {
         const j=i+k*plane, T=temp[j], y=base+k*depth;
-        let flux = 0;
+        const volume=Math.min(depth,height[i]-y);
+        let flux = 0, bare = 0;
         for (let n=0; n<4; n++) {
           const d = neighbours[n];
-          flux += height[i+d]>y ? temp[j+d]-T : .014*(20-T);
+          const shared = clamp(height[i+d]-y,0,volume);
+          if (shared) flux += shared*(temp[j+d]-T);
+          bare += volume-shared;
         }
-        if (k) flux += (temp[j-plane]-T)/4;
-        if (y+depth<height[i]) flux += (temp[j+plane]-T)/4;
-        heat[j] += dt*alpha*flux;
+        if (k) flux += stacked(volume)*(temp[j-plane]-T);
+        const above=height[i]-y-depth;
+        if (above>0) flux += stacked(Math.min(depth,above))*(temp[j+plane]-T);
+        heat[j] += dt*(k0*flux-bare*wallArea*roomLoss(T))/(volume*fusion);
       }
     }
   }
@@ -141,7 +156,7 @@ export class Wax {
       const coverage=-Math.expm1(-film/.1);
       const dry=height[i]>base ? this.temp[i+(Math.ceil((height[i]-base)/depth)-1)*plane] : 20;
       const T=dry+coverage*(this.temperature-dry);
-      const loss=1e-6*(9*(T-20)+.9*5.67e-8*((T+273)**4-293**4));
+      const loss=roomLoss(T);
       // A colder newly exposed voxel can draw latent heat out of the
       // last film. Limit the exchange to the energy actually present.
       const conduction=(this.temperature-dry)*s.k*.001/(film+.9);
@@ -167,6 +182,7 @@ export class Wax {
     }
     // The wick burns its priming charge until capillary uptake from
     // the melt can sustain it. Surplus uptake replenishes the charge.
+    this.uptake.fill(0);
     for (const f of fires) {
       if (!f.lit) continue;
       const demand = f.rate*dt/density;
@@ -186,6 +202,7 @@ export class Wax {
       }
       if(free>0) energy-=uptake*energy/free;
       free -= uptake;
+      this.uptake[f.id] = uptake;
       const available = this.reserves[f.id]+uptake;
       this.burned += Math.min(available,demand);
       this.reserves[f.id] = Math.max(0,available-demand);

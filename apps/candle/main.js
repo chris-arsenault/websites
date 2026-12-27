@@ -79,9 +79,10 @@ room.onpointermove=e=>{
   const [a,b,t]=dragging;
   const distance=Math.hypot(x-a,y-b);
   if(distance<.2) return;
-  const velocity=distance*1000/Math.max(6,e.timeStamp-t);
+  const elapsed=Math.max(6,e.timeStamp-t);
+  const velocity=distance*1000/elapsed;
   breeze(velocity);
-  state.strokes.push([a,b,x,y,velocity]);
+  state.strokes.push([a,b,x,y,velocity,Math.min(.1,elapsed/1000)]);
   dragging=[x,y,e.timeStamp];
   if(state.lit) hint.hidden=true;
 };
@@ -143,9 +144,9 @@ async function render(now) {
     pendingTicks+=dt/gasStep;
     const ticks=Math.round(pendingTicks);
     pendingTicks-=ticks;
-    // Below 30 fps, keep wax and smoke on time without building a
-    // backlog of pressure solves and GPU readbacks.
-    const steps=Math.min(2,ticks);
+    // Below 30 fps, solve several ticks of air per readback. A gust can
+    // put the flame out, so follow it tick by tick.
+    const steps=current.strokes.length ? ticks : Math.min(2,ticks);
     for(let i=0;i<steps && current===state && !paused && !settings.open;i++) {
       const step=current.step(gasStep*ticks/steps,rate);
       if(gpu) {

@@ -1,5 +1,5 @@
 import { solve } from './plume.js';
-import { Wax } from './wax.js';
+import { Wax, roomLoss } from './wax.js';
 import { feed } from './stock.js';
 import { Flow } from './flow.js';
 import { centre, floor, size } from './deposits.js';
@@ -21,13 +21,44 @@ function chemistry(f,rate,stock,library) {
   for(const key of fields) f[key] = f.a[key]+f.f*(f.b[key]-f.a[key]);
 }
 
-// Approximate the wax-filled core as a cylinder, with a radial
-// conduction distance of half its radius (C/G = rho cp R² / 4k).
+// A lighter melts the upper third of the wax held in the wick.
+function kindle(f,wax) {
+  const w=f.wick;
+  w.melted=Math.max(w.melted ?? 0,wax.reserves[f.id]/3);
+  w.temperature=Math.max(w.temperature ?? 0,wax.stock.melt);
+}
+
+// The flame returns about the heat of vaporisation to the wick, 1.4 W
+// of the 77 W paraffin reference. Where the wick still holds solid wax
+// that heat melts it from the tip down. Elsewhere it evaporates fuel,
+// which the thermal limit in feed() covers. Conduction along the thin
+// core is negligible (kA/L is below 0.1 mW/K).
 function heatWick(f,config,dt,wax) {
-  const {density,cp,k}=wax.stock;
-  const thermalTime=density*cp*(config.diameter*.0005)**2/(4*k);
-  const transfer=-Math.expm1(-dt/thermalTime);
-  f.wick.temperature+=transfer*(wax.wickTemperature(f)-f.wick.temperature);
+  const w=f.wick, m=wax.material, held=wax.reserves[f.id];
+  if(!held) return;
+  if(f.lit) {
+    const solid=Math.min(0,m.enthalpy(wax.wickTemperature(f)));
+    const power=.018*f.heat*(1-w.melted/held);
+    w.melted+=dt*power/(m.fusion*(1-solid));
+  } else {
+    // An extinguished wick sets from the outside in the room air.
+    const area=Math.PI*config.diameter*w.length;
+    w.melted-=dt*area*roomLoss(w.temperature)/m.fusion;
+    w.temperature=wax.stock.melt;
+  }
+  w.melted=clamp(w.melted,0,held);
+}
+
+// Fuel leaves as liquid. Melt drawn from the pool replaces it and
+// carries the pool temperature up the wick over its residence time.
+function refillWick(f,wax,dt) {
+  const w=f.wick, held=wax.reserves[f.id], uptake=wax.uptake[f.id];
+  if(!f.lit || !held) return;
+  w.melted=clamp(w.melted+uptake-f.rate*dt/wax.density,0,held);
+  // The pool reads room temperature once the wick has drunk it dry, but
+  // whatever flowed in was at least at the melting point.
+  const inflow=Math.max(wax.stock.melt,wax.temperature);
+  if(uptake) w.temperature+=(inflow-w.temperature)*-Math.expm1(-uptake/held);
 }
 
 // Track the fibre's remaining length, including the portion buried in
@@ -112,13 +143,14 @@ export class Simulation {
       const rings=this.wax.intake(x,z);
       const f={
         id,x,z,y,rings,contact:rings.slice(0,2).flat(),lit:true,cool:0,
-        wick:{end:y+12,radius,temperature:20,azimuth:Math.PI/4},path:Array.from({length:72},()=>({x,z}))
+        wick:{end:y+12,radius,azimuth:Math.PI/4},path:Array.from({length:72},()=>({x,z}))
       };
+      kindle(f,this.wax);
       updateWick(f,config,0,this.wax);
       this.flame(f,1);
       return f;
     });
-    this.flow.sources(this.wax,this.fires,0);
+    this.flow.sources(this.wax,this.fires);
   }
 
   get lit() { return this.fires.some(f=>f.lit); }
@@ -132,15 +164,17 @@ export class Simulation {
       f.lit=usable(f);
       if (f.lit) {
         f.cool=0;
+        kindle(f,this.wax);
         this.flame(f,1);
       }
     }
-    this.flow.sources(this.wax,this.fires,0);
+    this.flow.sources(this.wax,this.fires);
   }
 
   fuelSupply(f) {
     const {wax,config} = this;
-    const supply = feed(config,wax.stock,f.wick.temperature,f.wick.length);
+    const supply = feed(config,wax.stock,f.wick.temperature,f.wick.length,
+      f.wick.melted/(wax.reserves[f.id] || 1));
     chemistry(f,supply*f.entrainment,wax.stock,this.library);
   }
 
@@ -189,20 +223,32 @@ export class Simulation {
     f.intercept=1/(1+((f.hotX-f.x)**2+(f.hotZ-f.z)**2)/230);
   }
 
+  // Apply only the part of each stroke drawn during this step, so a slow
+  // frame cannot pile up several frames of force before the air responds.
+  stir(seconds) {
+    while(seconds>1e-6 && this.strokes.length) {
+      const stroke=this.strokes[0], [x,y,u,v,speed,duration]=stroke;
+      const part=Math.min(1,seconds/duration);
+      const a=x+(u-x)*part, b=y+(v-y)*part;
+      this.flow.gust(x,y,a,b,speed);
+      seconds-=duration*part;
+      if(part===1) this.strokes.shift();
+      else [stroke[0],stroke[1],stroke[5]]=[a,b,duration*(1-part)];
+    }
+  }
+
   step(seconds,rate) {
-    const dt = Math.min(seconds,gasStep);
     this.time+=seconds;
-    for(const stroke of this.strokes) this.flow.gust(...stroke);
-    this.strokes.length=0;
+    this.stir(seconds);
     for (const f of this.fires) {
-      if(f.lit) this.flame(f,dt);
+      if(f.lit) this.flame(f,seconds);
       else f.cool+=seconds;
     }
     // Time lapse applies to the burn and thermal mass. Keep gestures and
     // short-lived smoke on the wall clock at every playback speed.
     let remaining=seconds*(this.lit ? rate : 1);
     while(remaining>0) {
-      // The wick exchanges heat even between bulk wax updates.
+      // The wick melts even between bulk wax updates.
       const delta=Math.min(.75-this.pending,remaining);
       for(const f of this.fires) heatWick(f,this.config,delta,this.wax);
       remaining-=delta;
@@ -216,11 +262,12 @@ export class Simulation {
       // melt within one rendered frame. Re-evaluate supply on wax time.
       for(const f of this.fires) {
         f.y=this.wax.at(f.x,f.z);
+        refillWick(f,this.wax,tick);
         updateWick(f,this.config,tick,this.wax);
         if(f.lit) this.fuelSupply(f);
       }
     }
-    this.flow.sources(this.wax,this.fires,dt);
-    return dt;
+    this.flow.sources(this.wax,this.fires);
+    return seconds;
   }
 }
