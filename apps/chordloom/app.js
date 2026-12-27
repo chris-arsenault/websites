@@ -20,7 +20,6 @@ import {
   symbol,
   roman,
   inKey,
-  stepRoot,
   suggest,
 } from './harmony.js';
 import { icon, color, label, glyph, circle } from './graphics.js';
@@ -313,7 +312,7 @@ function clip(c, i, part, warning) {
   return `<div class="clip ${chosen ? 'selected' : ''} ${focus ? 'focus' : ''}" data-i="${i}" style="--tone:${color(c)};--length:${Math.min(12, c.beats)}">
     <div class="row meta">${warning ? '<span class="flag" aria-label="Check this chord">' + icon('warning') + '</span>' : ''}<button class="ruler" aria-label="Play from chord ${i + 1}">${String(i + 1).padStart(2, '0')}</button>
       <button class="menu" aria-label="Edit chord ${i + 1}">${icon('more')}</button></div>
-    <button class="listen" aria-pressed="${chosen}" aria-label="Hear and edit ${symbol(c)}" aria-description="Drag up or down to change root, left or right to move">
+    <button class="listen" aria-pressed="${chosen}" aria-label="Hear and edit ${symbol(c)}" aria-description="Drag up or down to change inversion, left or right to move">
       <small>${roman(c)}</small><strong class="symbol">${label(c)}</strong>
       <span>${changed ? keyName(c.k) : notes(c).join(' ')}</span>
     </button>
@@ -514,7 +513,7 @@ function chordInfo(el, i) {
       reason.why +
       '</p>' +
       detail +
-      '<div class="infoFoot"><span>↕ Root</span><span>↔ Move</span><span>••• Edit</span></div>',
+      '<div class="infoFoot"><span>↕ Invert</span><span>↔ Move</span><span>••• Edit</span></div>',
     color(c),
   );
 }
@@ -1634,7 +1633,7 @@ function editor(i, part) {
     ? infoHeading(c, 'Chord ' + (i + 1) + ' · ' + beats(c.beats))
     : `<div class="infoHead"><div><b>${length()} chords</b><small>${beats(total(selected))} · ${start() + 1}–${end()}</small></div></div>`;
   const root = `<div class="editRoot"><small>Root</small>
-      <div class="switches">${button('lower', 'minus', 'Previous root in key')}<b>${rootName(c.r, c.k)}</b>${button('raise', 'add', 'Next root in key')}</div></div>`;
+      <div class="switches">${button('lower', 'minus', 'Root down one semitone')}<b>${rootName(c.r, c.k)}</b>${button('raise', 'add', 'Root up one semitone')}</div></div>`;
   const bass = `<div class="editBass"><small>Bass note</small><div class="switches">${switches(range(notes(c).length), c.inv, (n) => notes(c)[n], 'bass')}</div></div>`;
   const controls = `<div class="chordEdit" style="--tone:${color(c)}">
       ${head}
@@ -1656,9 +1655,7 @@ function editor(i, part) {
     if (b.hasAttribute('data-bass')) adjust('inv', +b.dataset.bass);
     else if (b.hasAttribute('data-length')) adjust('beats', +b.dataset.length);
     else if (['lower', 'raise'].includes(b.dataset.action)) {
-      const next = stepRoot(c, b.dataset.action === 'raise' ? 1 : -1);
-      change((s) => (s.list[i] = next), i, i);
-      audition(next);
+      adjust('r', mod(c.r + (b.dataset.action === 'raise' ? 1 : -1)));
       editor(i, part);
     } else execute(b.dataset.action);
   });
@@ -1774,31 +1771,28 @@ $('#track').onpointerdown = (e) => {
     return;
   }
   const nodes = all('.clip');
+  const original = state.list[i];
+  const bassNotes = notes(original);
   let drop = i,
     axis,
-    steps = 0;
-  const original = state.list[i];
+    inv = original.inv;
   const listen = el.querySelector('.listen');
   drag(
     listen,
     e,
     (event, dx, dy) => {
-      axis ??= Math.abs(dy) > Math.abs(dx) ? 'root' : 'move';
-      if (axis === 'root') {
-        const next = Math.max(-6, Math.min(6, Math.round(-dy / 18)));
-        if (el.classList.contains('tuning') && next === steps) return;
-        steps = next;
-        const c = stepRoot(original, steps);
+      axis ??= Math.abs(dy) > Math.abs(dx) ? 'inversion' : 'move';
+      if (axis === 'inversion') {
+        // Cycle in the same order as the editor’s Bass note choices.
+        const count = bassNotes.length;
+        const next = (original.inv + (Math.round(-dy / 18) % count) + count) % count;
+        if (next === inv) return;
+        inv = next;
+        const c = { ...original, inv };
         el.classList.add('tuning');
-        el.style.setProperty('--tone', color(c));
-        listen.querySelector('small').textContent = roman(c);
         listen.querySelector('.symbol').innerHTML = label(c);
-        listen.querySelector('span').textContent = notes(c).join(' ');
-        const neighbors = [
-          steps > -6 && '↓ ' + symbol(stepRoot(original, steps - 1)),
-          steps < 6 && '↑ ' + symbol(stepRoot(original, steps + 1)),
-        ];
-        showInfo(listen, infoHeading(c, neighbors.filter(Boolean).join('　·　')), color(c));
+        const position = inv ? ord[inv] + ' inversion' : 'Root position';
+        showInfo(listen, infoHeading(c, 'Bass ' + bassNotes[inv] + ' · ' + position), color(c));
         audition(c);
         return;
       }
@@ -1822,8 +1816,8 @@ $('#track').onpointerdown = (e) => {
       (right ?? targets.at(-1)).classList.add(right ? 'before' : 'after');
     },
     () => {
-      if (axis === 'root') {
-        if (steps) change((s) => (s.list[i] = stepRoot(original, steps)), i, i);
+      if (axis === 'inversion') {
+        if (inv !== original.inv) change((s) => (s.list[i].inv = inv), i, i);
         else render();
         return;
       }
@@ -1900,7 +1894,7 @@ $('#help').onclick = () =>
   <p><b>Build by ear</b> · On a circle, the left half plays the chord alone. The right half plays the previous chord for one beat, then this chord. Switch halves to compare. Repeat the same half to lock it in. With a keyboard, use Enter or Shift + Enter. Hold and sweep through the map to hear individual chords. Drag a previewed chord onto the left to lock it in.</p>
   <p><b>Piano</b> · Style sets the accompaniment for playback and MIDI export. Change style during playback to hear the same chords with a different rhythm. The circles play plain chords for comparison. Changing the time signature sets new chords to one bar and keeps existing lengths.</p>
   <p><b>Explore another route</b> · Click a chord to try replacements in its place. Use + at the end of the editing tools or Escape to return to adding chords. Use Insert before or Insert after to open a gap. Compare Original and Variation to hear each phrase once. The main Play button loops the preview when looping is on. Escape cancels a preview.</p>
-  <p><b>Arrange</b> · Drag up or down to step through the roots in this chord’s key. Triads and sevenths follow the key. Use the root wheel to choose any note while keeping the chord shape. Start a drag sideways to move the chord. Drag the grip beside its beat count to change its length. Use its ••• menu or right-click to replace that chord, insert, split or duplicate. Click a chord number to play from there.</p>
+  <p><b>Arrange</b> · Drag a chord up or down to cycle through its inversions. You’ll hear each chord tone take a turn in the bass. Start a drag sideways to move the chord. Drag the grip beside its beat count to change its length. Use its ••• menu or right-click to replace that chord, insert, split or duplicate. Click a chord number to play from there.</p>
   <p><b>Shape a phrase</b> · Shift-click to select a range. Audition, duplicate, move, transpose or stretch the entire phrase. Halving requires whole beats. Escape returns to the end. Space controls playback. Drag the tempo up or down.</p>
   <p><b>Shortcuts</b> · Arrow keys select chords. Shift extends the selection. Alt + arrows move it. Delete removes it. Ctrl or ⌘ with D duplicates, Z undoes, Shift + Z redoes. Press / to search.</p>
   <p>Suggestions use style, neighboring chords, key and phrase position. Roman numerals refer to the major scale. Use Resume on the empty canvas to reopen the last progression saved in this browser.</p>
