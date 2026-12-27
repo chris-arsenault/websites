@@ -165,7 +165,8 @@ nav.row{border:0;gap:16px;height:100%}
 .focus .listen:after,.orb:after{content:"";pointer-events:none;position:absolute;border:1px solid currentColor;opacity:.3;border-radius:50%;inset:-5px}
 .selected .listen,.drop .listen,.playing .listen{box-shadow:0 0 0 5px #15161b,0 0 0 7px var(--tone),0 0 30px color-mix(in srgb,var(--tone) 35%,transparent)}
 .playing .listen:before,.playing .orb:before{content:"";inset:-8px;position:absolute;border-radius:50%;background:conic-gradient(white var(--progress),transparent 0);mask:radial-gradient(closest-side,transparent 95%,black 96%)}
-#context{position:absolute;top:calc(50% + 91px);right:4%;gap:2px;color:var(--dim);font-size:13px}
+#context{flex-wrap:wrap;justify-content:center;gap:2px 12px;color:var(--dim);font-size:13px}
+#context .arrange{gap:2px}
 #origin.drop{background:radial-gradient(closest-side,#edc6891c,transparent)}
 #palette{position:relative}
 .cloud #choices,.cloud #grid{height:100%;position:relative;touch-action:none;user-select:none}
@@ -228,7 +229,6 @@ nav.row{border:0;gap:16px;height:100%}
  nav.row{width:100%;height:44px;justify-content:center;gap:22px}
  #inspector{min-height:94px;flex-wrap:wrap;padding:8px 12px}
  #hint{order:-1;width:100%;flex:auto}
- #context{right:0;flex-wrap:wrap;justify-content:center}
 }
 @media(max-width:680px){
  .stage{grid-template-columns:29% 71%}
@@ -251,8 +251,6 @@ nav.row{border:0;gap:16px;height:100%}
  .listen{gap:0;touch-action:pan-x}
  .listen .symbol,.focus .listen .symbol{font-size:19px}
  .listen>span{display:none}
- #context{top:calc(50% + 100px);gap:0;width:100%;font-size:10px;text-align:center}
- #context button{width:30%;padding:0;min-width:26px}
  #context svg{width:15px}
  .timing .duration{font-size:11px;padding:0}
  .heading{gap:4px}
@@ -354,7 +352,6 @@ nav.row{border:0;gap:16px;height:100%}
  .guides text{font-size:9px;letter-spacing:0}
  #compare button{font-size:11px;padding:0 4px}
  .orb .degree{font-size:9px}
- #context{top:calc(50% + 91px)}
  .stage{height:clamp(335px,calc(100svh - 505px),620px)}
  #canvas:has(.overview[hidden]) .stage{height:clamp(350px,calc(100svh - 421px),710px)}
 }
@@ -468,8 +465,6 @@ h1 img{width:32px;height:32px}
  .clip.focus .listen .symbol{font-size:18px}
  .clip.focus .listen:has(sub) .symbol{font-size:14px}
  .timing .duration{font-size:10px}
- #context{top:calc(50% + 77px)}
- #context button{min-width:22px;padding:0}
  #intro h2{font-size:clamp(17px,4vw,24px)}
  .stage,#canvas:has(.overview[hidden]) .stage{padding:4px 0 8px;height:clamp(350px,calc(100svh - 476px),630px)}
  #canvas:has(.overview[hidden]) .stage{height:clamp(350px,calc(100svh - 407px),650px)}
@@ -502,8 +497,18 @@ h1 img{width:32px;height:32px}
 /* One row per musical line. Each has its own overflow for dense subdivisions. */
 .stage{grid-template-rows:minmax(0,1fr)}
 #origin{min-height:0;grid-template-rows:minmax(0,1fr);padding:0 18px 0 12px}
-#origin:has(#context:not(:empty)){padding-bottom:34px}
-#context{top:auto;bottom:0;right:18px}
+#context .chordTools{position:relative;max-width:100%;font-family:var(--display)}
+#context .comparison{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:6px;font-size:15px}
+#context .comparison b{color:var(--gold)}
+#context .quality{gap:5px}
+#context .quality:has(+.comparison:not([hidden])){visibility:hidden}
+#context .quality>button{color:var(--tone);gap:4px;padding:0 7px;min-width:72px;border:1px solid color-mix(in srgb,var(--tone) 33%,transparent);background:color-mix(in srgb,var(--tone) 8%,transparent)}
+#context .quality>button:hover{border-color:var(--tone)}
+#context .quality svg{width:12px}
+#context .quality .switches{padding:2px}
+#context .quality .switches button{min-width:25px;padding:0 4px;min-height:28px;color:var(--ink)}
+#context .quality .switches button:nth-child(2){min-width:41px}
+#context .quality .switches button[aria-pressed=true]{background:var(--tone);color:var(--bg)}
 #track{width:100%;height:100%;min-height:0;mask:none;overflow:auto;margin:0;padding:0}
 #lane{width:100%;min-height:100%;display:flex;align-items:stretch;flex-direction:column;justify-content:safe center;gap:7px;padding:0}
 .scoreLine{width:100%;min-width:0;flex:none;padding:2px 4px;border:1px solid transparent;border-radius:8px}
@@ -573,8 +578,11 @@ h1 img{width:32px;height:32px}
  .history button svg{width:14px}
  .stage:has(#track:not([hidden])){display:flex;flex-direction:column;padding:0 4px 6px;height:auto;gap:9px}
  #origin:has(#track:not([hidden])){padding:0 3px;display:block}
- #origin:has(#track:not([hidden])) #context{position:static;flex-wrap:nowrap;width:auto;justify-content:center}
- #origin:has(#track:not([hidden])) #context button{width:30px}
+ #context .arrange button{width:34px}
+ #context .chordTools{width:min(100%,300px)}
+ #context .quality .switches{flex:1}
+ #context .quality .switches button{min-height:34px}
+ #context .quality>button{min-height:40px}
  #track{max-height:235px;height:auto}
  #lane{gap:5px}
  .linePath{justify-content:safe center;gap:4px}
@@ -660,6 +668,8 @@ h1 img{width:32px;height:32px}
 .editBass{flex:1}
 .chordEdit .switches{background:#15161b;border-color:#ffffff17}
 .chordEdit .switches button{font:500 13px var(--display);min-height:31px;color:#cccdd6}
+.chordEdit .types button{font-size:12px}
+.chordEdit .added{margin-top:4px}
 .chordEdit .switches button[aria-pressed=true]{background:color-mix(in srgb,var(--tone) 21%,transparent);color:var(--tone);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 36%,transparent)}
 .editRoot button{width:32px}
 .editRoot b{min-width:28px;text-align:center;color:var(--tone);font:550 15px var(--display)}

@@ -17,6 +17,8 @@ import {
   keyName,
   notes,
   chord,
+  chordOptions,
+  withQuality,
   symbol,
   roman,
   inKey,
@@ -726,11 +728,14 @@ function drawLane() {
   status.innerHTML = '';
   if (!gap())
     status.innerHTML =
+      (length() === 1 ? qualityControls(destination(), true) : '') +
+      '<div class="row arrange">' +
       button('left', 'left', 'Move left', start() === 0) +
       button('right', 'right', 'Move right', end() === state.list.length) +
       button('repeat', 'duplicate', 'Duplicate') +
       button('range', 'loop', 'Play selection') +
-      button('delete', 'trash', 'Delete selection');
+      button('delete', 'trash', 'Delete selection') +
+      '</div>';
 }
 $('#map').onclick = (e) => {
   const b = e.target.closest('button');
@@ -983,6 +988,12 @@ function idleHint() {
 function renderFocus() {
   const c = current(),
     group = !preview && length() > 1;
+  // Keep the cloud stationary between a draft and the second tap to place it.
+  const comparison = $('#context .comparison');
+  if (comparison) {
+    comparison.hidden = !preview;
+    if (preview) comparison.innerHTML = symbol(destination()) + ' → <b>' + symbol(preview) + '</b>';
+  }
   for (const el of all('.tile')) el.ariaPressed = !!same(candidates[+el.dataset.n], preview);
   renderDraft();
   $('#compare').hidden = !preview || !state.list.length;
@@ -1247,7 +1258,13 @@ function execute(action, el) {
       break;
   }
 }
-$('#context').onclick = (e) => execute(e.target.closest('button')?.dataset.action);
+$('#context').onclick = (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.action === 'quality') return qualityPopup();
+  if (b.hasAttribute('data-quality')) return setQuality(b);
+  execute(b.dataset.action);
+};
 $('#inspector').onclick = (e) => {
   const el = e.target.closest('[data-action]');
   if (el) execute(el.dataset.action, el);
@@ -1423,7 +1440,7 @@ function locate() {
     w = pop.offsetWidth,
     h = pop.offsetHeight;
   const clamp = (v, max) => Math.max(10, Math.min(v, max - 10));
-  if (pop.querySelector('.chordEdit') && !dock.matches) {
+  if (pop.querySelector('.chordEdit') && anchor.closest('.clip') && !dock.matches) {
     const clip = anchor.closest('.clip').getBoundingClientRect();
     pop.style.left = clamp(clip.right + 10, innerWidth - w) + 'px';
     pop.style.top = clamp(clip.top - 20, innerHeight - h) + 'px';
@@ -1688,6 +1705,54 @@ $('#key').onclick = $('#introKey').onclick = (event) => {
   }
   update();
 };
+function qualityControls(c, quick) {
+  const { type, types, extensions } = chordOptions(c.q);
+  function option(name, q, toggle) {
+    if (q === undefined) return '<button disabled>' + name + '</button>';
+    const active = q === c.q;
+    const next = withQuality(c, active && toggle ? extensions.plain : q);
+    const hint =
+      (active && toggle ? 'Remove ' : '') + name + ' · ' + symbol(next) + ' · ' + notes(next).join(' ');
+    return `<button data-quality="${next.q}" aria-label="${hint}" aria-pressed="${active}">${name}</button>`;
+  }
+  const seventh = type === 'Dim' ? 'ø7' : 'maj7';
+  const choices = (names) => names.map((name) => option(name, extensions[name], true)).join('');
+  const stack = choices(['7', seventh, '9', '11', '13']);
+  if (quick)
+    return `<div class="chordTools"><div class="row quality" style="--tone:${color(c)}">
+    <button data-action="quality" aria-label="Change chord type · ${type}" aria-haspopup="dialog">${type}${icon('down')}</button>
+    <div class="switches" role="group" aria-label="Extensions">${stack}</div></div>
+    <span class="comparison" hidden></span></div>`;
+  const buttons = Object.entries(types)
+    .map(([name, q]) => option(name, q, false))
+    .join('');
+  return `<small>Chord type</small><div class="switches types">${buttons}</div>
+    <small>Extensions</small><div class="switches">${option('Plain', extensions.plain, false)}${stack}</div>
+    <div class="switches added">${choices(['6', 'add9', 'add11'])}</div>`;
+}
+function qualityPopup() {
+  const c = destination();
+  const controls = `<div class="chordEdit" style="--tone:${color(c)}">
+    ${infoHeading(c, 'Chord ' + (start() + 1) + ' · ' + beats(c.beats))}
+    ${qualityControls(c, false)}</div>`;
+  popup($('#context [data-action=quality]'), 'Chord type and extensions', controls, (b) =>
+    setQuality(b, qualityPopup),
+  );
+}
+function setQuality(button, reopen) {
+  const keyboard = button.matches(':focus-visible');
+  const i = start();
+  const c = state.list[i];
+  const q = button.dataset.quality;
+  closePopup();
+  if (q !== c.q) change((s) => (s.list[i] = withQuality(c, q)), i, i);
+  audition(state.list[i]);
+  reopen?.();
+  if (keyboard) {
+    const buttons = all(reopen ? '#popup [data-quality]' : '#context [data-quality]');
+    buttons.find((b) => b.textContent === button.textContent)?.focus({ preventScroll: true });
+  }
+}
 function editor(i, part) {
   const alreadyInside = !gap() && i >= start() && i < end();
   if (preview || !alreadyInside) select(i, i, false);
@@ -1710,6 +1775,7 @@ function editor(i, part) {
   const bass = `<div class="editBass"><small>Bass note</small><div class="switches">${switches(range(notes(c).length), c.inv, (n) => notes(c)[n], 'bass')}</div></div>`;
   const controls = `<div class="chordEdit" style="--tone:${color(c)}">
       ${head}
+      ${single ? qualityControls(c, false) : ''}
       ${single ? '<div class="editPitch">' + root + bass + '</div>' : ''}
       <small>${single ? 'Length in beats' : 'Beats per chord'}</small>
       <div class="switches">${switches(sizes, duration, (n) => (n === 0.5 ? '½' : n), 'length')}</div>
@@ -1724,6 +1790,7 @@ function editor(i, part) {
       ${op('delete', 'trash', single ? 'Remove chord' : 'Remove selection')}
     </div>`;
   popup(el, single ? 'Edit ' + symbol(c) : 'Edit selection', controls, (b) => {
+    if (b.hasAttribute('data-quality')) return setQuality(b, () => editor(i, part));
     closePopup();
     if (b.hasAttribute('data-bass')) adjust('inv', +b.dataset.bass);
     else if (b.hasAttribute('data-length')) adjust('beats', +b.dataset.length);
@@ -1967,6 +2034,7 @@ $('#help').onclick = () =>
   <p><b>Build by ear</b> · On a circle, the left half plays the chord alone. The right half plays the previous chord for one beat, then this chord. Switch halves to compare. Repeat the same half to lock it in. With a keyboard, use Enter or Shift + Enter. Hold and sweep through the map to hear individual chords. Drag a previewed chord onto the left to lock it in.</p>
   <p><b>Piano</b> · Style sets the accompaniment for playback and MIDI export. Change style during playback to hear the same chords with a different rhythm. The circles play plain chords for comparison. Changing the time signature sets new chords to one bar and keeps existing lengths.</p>
   <p><b>Explore another route</b> · Click a chord to try replacements in its place. Select the empty + slot or press Escape to add at the end. A gold Draft marks the chord you’re trying and where it will go. Use Insert before or Insert after to open a gap. Compare Original and Variation to hear each phrase once. The main Play button loops the preview when looping is on. Escape cancels a preview.</p>
+  <p><b>Chord color</b> · Select a chord and click its type to try major, minor, diminished or suspended sounds. The numbered buttons change the chord immediately. Click the active number again for the plain chord. Try 7 then 9 for a dominant ninth, or maj7 then 9 for a major ninth. Use add9 or add11 in the editor to add just that note. Undo steps back through what you heard.</p>
   <p><b>Arrange</b> · Drag a chord up or down to cycle through its inversions. You’ll hear each chord tone take a turn in the bass. Start a drag sideways to move the chord. Drag the grip beside its beat count to change its length. Use its ••• menu or right-click to replace that chord, insert, split or duplicate. Click a chord number to play from there.</p>
   <p><b>Shape a phrase</b> · Shift-click to select a range. Audition, duplicate, move, transpose or stretch the entire phrase. Halving requires whole beats. Escape returns to the end. Space controls playback. Drag the tempo up or down.</p>
   <p><b>Shortcuts</b> · Arrow keys select chords. Shift extends the selection. Alt + arrows move it. Delete removes it. Ctrl or ⌘ with D duplicates, Z undoes, Shift + Z redoes. Press / to search.</p>

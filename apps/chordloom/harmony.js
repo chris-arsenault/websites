@@ -130,6 +130,75 @@ export function midiNotes({ r, q, inv }) {
   return pitches.map((p) => low + (p < bass ? mod(p - bass) : p - bass)).sort((a, b) => a - b);
 }
 export const chord = (k, r, q, beats = 4) => ({ k, r: mod(r), q, beats, inv: 0 });
+
+// Each button selects a real voicing from the library. Higher extensions
+// follow the seventh already in the chord, so maj7 → 9 gives maj9.
+const chordTypes = {
+  Major: {
+    plain: '',
+    7: '7',
+    maj7: 'maj7',
+    9: '9',
+    11: '11',
+    13: '13',
+    6: '6',
+    add9: 'add9',
+    add11: 'add11',
+  },
+  Minor: {
+    plain: 'm',
+    7: 'm7',
+    maj7: 'mMaj7',
+    9: 'm9',
+    11: 'm11',
+    13: 'm13',
+    6: 'm6',
+    add9: 'madd9',
+    add11: 'madd11',
+  },
+  Dim: { plain: 'dim', 7: 'dim7', ø7: 'm7♭5', 9: 'm9♭5', 11: 'm11♭5' },
+  Aug: { plain: 'aug', 7: 'aug7', maj7: 'augMaj7', 9: '9♯5' },
+  Sus2: { plain: 'sus2', 7: '7sus2', maj7: 'maj7sus2' },
+  Sus4: { plain: 'sus4', 7: '7sus4', maj7: 'maj7sus4', 9: '9sus4', 13: '13sus4' },
+  Power: { plain: '5' },
+};
+function chordType(q, pitches) {
+  if (q === '5') return 'Power';
+  if (q.includes('sus2')) return 'Sus2';
+  if (q.includes('sus4')) return 'Sus4';
+  if (pitches.includes(8)) return 'Aug';
+  if (pitches.includes(3)) return pitches.includes(6) ? 'Dim' : 'Minor';
+  return 'Major';
+}
+export function chordOptions(q) {
+  const pitches = shapes.get(q).tones.map((t) => t.pitch);
+  const type = chordType(q, pitches);
+  const extensions = { ...chordTypes[type] };
+  if (pitches.includes(11)) {
+    if (type === 'Major') Object.assign(extensions, { 9: 'maj9', 11: 'maj11', 13: 'maj13' });
+    if (type === 'Minor') extensions[9] = 'mMaj9';
+  }
+  const level = Object.keys(extensions).find((key) => extensions[key] === q);
+  // Keep the extension where possible, using the usual seventh for the new type.
+  const key = level === 'maj7' || level === 'ø7' ? '7' : level;
+  const types = {};
+  for (const [name, options] of Object.entries(chordTypes)) {
+    if (name === type) types[name] = q;
+    else if (name === 'Major' && ['7', '9', '11', '13'].includes(key)) types[name] = 'maj' + key;
+    else types[name] = options[key] ?? options.plain;
+  }
+  return { type, types, extensions };
+}
+
+export function withQuality(c, q) {
+  const bass = shapes.get(c.q).tones[c.inv];
+  const target = shapes.get(q).tones;
+  // Prefer the same bass note, then the same inversion degree (e.g. E → E♭).
+  const pitch = target.findIndex((t) => mod(t.pitch) === mod(bass.pitch));
+  const degree = target.findIndex((t) => t.step === bass.step);
+  return { ...c, q, inv: pitch >= 0 ? pitch : Math.max(0, degree) };
+}
+
 export function inKey(k) {
   const s = scale(k);
   return [3, 4, 5].flatMap((size) =>
