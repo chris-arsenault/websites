@@ -176,6 +176,14 @@ function projectDish(wax) {
   brush.putImageData(frame,0,0);
 }
 
+// Compare a world-space point to both visible surfaces of the holder.
+export function behindHolder(x,y,z,wax) {
+  const u=x+38, v=21-y+.18*z;
+  if(u<0 || u>=76 || v<0 || v>=28) return false;
+  return brassDepth[Math.floor(v*12)*76*12+Math.floor(u*12)]>z ||
+    (wax.plate===lastPlate && dishDepth[Math.floor(v*res)*dish.width+Math.floor(u*res)]>z);
+}
+
 export function drawWax(ctx,top,wax) {
   if(!wax.trails.length) return;
   if(lastPlate!==wax.plate || wax.time-lastTime>=.08) {

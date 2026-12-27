@@ -1,5 +1,5 @@
 import { candle, holder, clipRim } from './materials.js';
-import { drawWax } from './liquid.js';
+import { drawWax, behindHolder } from './liquid.js';
 import { smoke } from './smoke.js';
 import { flame } from './flame.js';
 
@@ -22,30 +22,51 @@ function halo(x,y,w,h,color) {
   ctx.restore();
 }
 
-function wick(w,diameter,ember) {
+function wick(f,diameter,wax) {
+  const w=f.wick, ember=Math.exp(-f.cool);
+  const exposed=w.length-w.charred;
+  for(const p of w.points) {
+    const x=f.x+p.x, y=f.y+p.y, z=f.z+p.z;
+    p.hidden=w.bent && (behindHolder(x,y,z,wax) ||
+      (p.angle<Math.PI/2 && y-.18*z<f.rim[Math.floor((x+14)*12)]));
+  }
   const end=-w.rise+.18*w.dz;
-  const color = ctx.createLinearGradient(0,0,0,end);
-  color.addColorStop(0,'#af5c26');
+  const color = ctx.createLinearGradient(0,0,w.dx,end);
+  color.addColorStop(0,ember>.2?'#af5c26':'#5e422a');
   color.addColorStop(.17,'#351509');
   color.addColorStop(.43,'#0b0504');
   color.addColorStop(.82,'#100504');
   color.addColorStop(1,ember>.2?'#da400d':'#120906');
+  const cotton=ctx.createLinearGradient(0,-6,0,28);
+  cotton.addColorStop(0,'#b98e5d');
+  cotton.addColorStop(.42,'#705235');
+  cotton.addColorStop(1,'#422f20');
   ctx.lineCap = 'round';
   for (let i = 0; i < 9; i++) {
     const x = (i-4)*.096*diameter;
+    ctx.lineWidth = diameter*(.2 + .047*Math.sin(i*3.7));
     ctx.beginPath();
     ctx.moveTo(x,0);
-    ctx.lineTo(x,-w.stem);
-    for(let n=1;n<=12;n++) {
-      const angle=(w.length-w.stem)*n/(12*w.radius);
-      const offset=(w.radius-x)*(1-Math.cos(angle));
-      ctx.lineTo(x+offset*Math.cos(w.azimuth),
-        -w.stem-(w.radius-x)*Math.sin(angle)+.18*offset*Math.sin(w.azimuth));
+    let fresh=!f.lit && exposed>0;
+    ctx.strokeStyle=fresh ? cotton : color;
+    let hidden=false;
+    for(const p of w.points) {
+      const fibre=fresh ? x+.055*Math.sin(p.s*4+i) : x;
+      const u=p.x+fibre*Math.cos(p.angle), v=-p.y+.18*p.z+fibre*Math.sin(p.angle);
+      if(hidden || p.hidden) ctx.moveTo(u,v);
+      else ctx.lineTo(u,v);
+      hidden=p.hidden;
+      if(fresh && p.s>=exposed) {
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(u,v);
+        ctx.strokeStyle='#20130f';
+        fresh=false;
+      }
     }
-    ctx.lineWidth = diameter*(.2 + .047*Math.sin(i*3.7));
-    ctx.strokeStyle = color;
     ctx.stroke();
   }
+  if(w.points.at(-1)?.hidden) return;
   // Charred fibres and a few incandescent points at the tip.
   for (let i = 0; i < 42; i++) {
     const x = w.dx + .46*Math.sin(i*3.3) - i/21;
@@ -132,9 +153,9 @@ export function draw(state,zoom) {
     }
     ctx.restore();
     ctx.save();
-    clipRim(ctx,f);
+    if(!f.wick.bent) clipRim(ctx,f);
     ctx.translate(f.x,-f.y+.18*f.z);
-    if(f.wick.length>0) wick(f.wick,state.config.diameter,Math.exp(-f.cool));
+    if(f.wick.length>0) wick(f,state.config.diameter,state.wax);
     ctx.translate(0,f.y-f.source);
     if(f.lit) {
       ctx.globalCompositeOperation='screen';

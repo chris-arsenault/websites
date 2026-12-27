@@ -1,3 +1,4 @@
+import { sound, breeze } from './sound.js';
 import { Simulation } from './physics.js';
 import { defaults } from './stock.js';
 import { draw, ready, point } from './scene.js';
@@ -78,6 +79,7 @@ room.onpointermove=e=>{
   const distance=Math.hypot(x-a,y-b);
   if(distance<.2) return;
   const velocity=distance*1000/Math.max(6,e.timeStamp-t);
+  breeze(velocity);
   state.strokes.push([a,b,x,y,velocity]);
   dragging=[x,y,e.timeStamp];
   if(state.lit) hint.hidden=true;
@@ -147,6 +149,7 @@ async function render(now) {
     } else current.flow.advance(step);
     dirty=true;
   }
+  sound(state,paused || settings.open);
   const target=Number(closeUp);
   if(magnification!==target) {
     magnification+=(target-magnification)*(1-Math.exp(-dt*11));

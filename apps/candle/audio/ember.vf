@@ -1,0 +1,45 @@
+Voltaflora project 1 "Still Flame - Cinder"
+Master volume 0.55
+Patch "Cinder"
+Voices 1
+Add noise as fire
+Set fire.Level to 0.7
+Add chaos as flicker
+Set flicker.Rate to 1.45
+Add stochastic as sparks
+Set sparks.Mode to 0
+Set sparks.Rate to 12
+Set sparks.Smooth to 0.075
+Add filter as glow
+Set glow.Cutoff to 395
+Set glow.Res to 0.17
+Set glow.Amount to 0.23
+Add filter as spark
+Set spark.Mode to BP12
+Set spark.Cutoff to 3350
+Set spark.Res to 0.34
+Set spark.Amount to 0.16
+Add mix
+Set mix.A to 0.54
+Set mix.B to 0.015
+Add reverb
+Set reverb.Mix to 0.23
+Set reverb.Decay to 1.8
+Set reverb.Damp to 0.57
+Connect fire.Out to glow.In
+Connect fire.Out to spark.In
+Connect flicker.X to glow.CV
+Connect flicker.Y to spark.CV
+Connect glow.Out to mix.A
+Connect spark.Out to mix.B
+Map flicker.Y to mix.A by 0.29
+Map sparks.Out to mix.B by 0.085
+Connect mix.Out to reverb.In
+Connect reverb.Out to instrument
+Sketch "Kindling"
+Bars 8
+Tempo 60
+Meter 4/4
+Instrument order 1 1 1 1 1 1 1 1
+Pattern 1
+Play C3 at 0 for 16

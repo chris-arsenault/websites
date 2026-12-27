@@ -1,0 +1,92 @@
+Voltaflora project 1 "Still Flame - Air in the glass"
+Master volume 0.64
+Patch "Air in the glass"
+Voices 1
+Add noise as air
+Set air.Level to 0.75
+Add filter as veil
+Set veil.Cutoff to 1340
+Set veil.Res to 0.1
+Set veil.Amount to 0.22
+Add lfo as swell
+Configure swell.mode "Sine"
+Set swell.Rate to 0.038
+Add lfo as tide
+Configure tide.mode "Sine"
+Set tide.Rate to 0.071
+Configure tide.phase 0.39
+Add stochastic as breath
+Set breath.Mode to 2
+Set breath.Rate to 0.49
+Set breath.Smooth to 0.91
+Add resonator as coal
+Set coal.Tune to 2
+Set coal.Shape to 0.01
+Set coal.Ring to 3.8
+Set coal.Damp to 0.68
+Set coal.Mix to 1
+Add resonator as amber
+Set amber.Tune to 9
+Set amber.Shape to 0.03
+Set amber.Ring to 5.6
+Set amber.Damp to 0.45
+Set amber.Mix to 1
+Add resonator as dust
+Set dust.Tune to 16
+Set dust.Shape to 0.12
+Set dust.Ring to 4
+Set dust.Damp to 0.65
+Set dust.Mix to 1
+Add osc as hum
+Set hum.Wave to Sine
+Set hum.Tune to -10
+Set hum.Fine to -4
+Add mix
+Set mix.A to 0.55
+Set mix.B to 0.35
+Set mix.C to 0.25
+Set mix.D to 0.048
+Set mix.E to 0.012
+Add chorus
+Set chorus.Rate to 0.083
+Set chorus.Depth to 0.56
+Set chorus.Mix to 0.48
+Add clouds
+Set clouds.Size to 310
+Set clouds.Density to 0.66
+Set clouds.Spread to 0.8
+Set clouds.Pitch to 12
+Set clouds.Mix to 0.35
+Add shimmer
+Set shimmer.Size to 0.88
+Set shimmer.Shift to 7
+Set shimmer.Decay to 9
+Set shimmer.Damp to 0.48
+Set shimmer.Shimmer to 0.37
+Set shimmer.Mix to 0.74
+Connect air.Out to veil.In
+Connect swell.Out to veil.CV
+Connect veil.Out to coal.In
+Connect veil.Out to amber.In
+Connect veil.Out to dust.In
+Connect coal.Out to mix.A
+Connect amber.Out to mix.B
+Connect dust.Out to mix.C
+Connect hum.Out to mix.D
+Connect veil.Out to mix.E
+Map tide.Out to mix.A by 0.23
+Map swell.Out to mix.B by 0.24
+Map breath.Out to mix.C by 0.1
+Map tide.Out to mix.D by 0.018
+Map swell.Out to clouds.Position by 0.18
+Connect mix.Out to chorus.In
+Connect chorus.Out to clouds.In
+Connect clouds.Out to shimmer.In
+Connect shimmer.Out to instrument
+Sketch "Suspended"
+Bars 16
+Tempo 60
+Meter 4/4
+Instrument order 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+Pattern 1
+Play C3 at 0 for 16

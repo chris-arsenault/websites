@@ -79,7 +79,7 @@ small { margin-top: -6px; text-align: center; color: #dec5a7 }
 #error { color: #ffb186 }
 form button { width: 100%; border-radius: 24px; background: var(--gold); color: #271408; font-weight: 550 }
 form button:hover, form button:focus-visible { background: #ffe2b6 }
-@media(max-width:365px) {
+@media(max-width:384px) {
   nav button { width: 34px; height: 34px }
   h1 { font-size: 20px }
   .mark { width: 17px }
@@ -87,4 +87,8 @@ form button:hover, form button:focus-visible { background: #ffe2b6 }
 @media(max-height:620px) {
   #hint:not([hidden]) { display: none }
   #controls { bottom: 10px }
+}
+@media(max-width:350px) {
+  nav { gap: 2px }
+  .mark { display: none }
 }

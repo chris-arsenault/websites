@@ -2,6 +2,7 @@ import { solve } from './plume.js';
 import { Wax } from './wax.js';
 import { feed } from './stock.js';
 import { Flow } from './flow.js';
+import { centre, floor, size } from './deposits.js';
 
 const clamp = (x,low,high)=>Math.max(low,Math.min(x,high));
 const reference = 1.75e-6;
@@ -22,24 +23,69 @@ function chemistry(f,rate,stock,library) {
 // Track the fibre's remaining length, including the portion buried in
 // wax. Only the exposed end chars. The burn-back law is empirical:
 // longer, hotter tips reach more oxygen and oxidise faster.
-function updateWick(f,config,dt) {
+function updateWick(f,config,dt,wax) {
   const w=f.wick;
   if (dt && f.lit) {
     const oxidation = .008*(f.heat/70)*(1.5/config.diameter)*f.air;
     w.end-=dt*oxidation*Math.exp(clamp((w.length-12)/2.5,-4,3));
   }
   w.length=Math.max(0,w.end-f.y);
-  // A straight stem and a circular arc preserve the actual fibre length.
-  const bend=Math.min(8,w.length);
-  const angle=bend/w.radius;
-  w.stem=w.length-bend;
-  const offset=w.radius*(1-Math.cos(angle));
-  w.dx=offset*Math.cos(w.azimuth);
-  w.dz=offset*Math.sin(w.azimuth);
-  w.rise=w.stem+w.radius*Math.sin(angle);
+  if(f.lit) w.charred=w.length;
+  shapeWick(f,config.diameter,wax);
   // Place the vapour source relative to the burning end of the wick.
   f.source=f.y+w.rise-11;
   if(w.length<1) f.lit=false;
+}
+
+// Approximate a braid buckling under its own weight. The critical
+// unsupported length scales as (EI / weight per length)^(1/3). The
+// stiffness is an estimate for a warm wax-coated wick. Use arc length
+// throughout, including fibre exposed by a neighbouring flame.
+function shapeWick(f,diameter,wax) {
+  const w=f.wick, stem=Math.max(0,w.length-8);
+  const critical=10*(diameter/1.5)**(2/3);
+  const load=Math.max(0,stem-critical)/w.radius;
+  // The bending moment falls toward the free end. Once the fibre
+  // hangs vertically its weight no longer increases the curvature.
+  const curvature=-1.75*Math.expm1(-load*load)/w.radius;
+  const u=Math.cos(w.azimuth), v=Math.sin(w.azimuth);
+  const points=w.points??=[];
+  points.length=0;
+  let r=0, y=f.y, angle=0;
+  for(let start=0;start<w.length;) {
+    const end=Math.min(start+.6,start<stem ? stem : w.length);
+    const ds=end-start;
+    const bend=start<stem ? curvature*(1-start/w.length) : 1/w.radius;
+    const next=Math.min(Math.PI,angle+ds*bend);
+    const mid=(angle+next)/2;
+    const length=next===angle ? ds : 2*ds*Math.sin((next-angle)/2)/(next-angle);
+    let dr=length*Math.sin(mid), dy=length*Math.cos(mid);
+    if(dy<0) {
+      const x=f.x+(r+dr)*u, z=f.z+(r+dr)*v;
+      const d=Math.hypot(x,z);
+      const i=centre+Math.round(x)+size*(centre+Math.round(z));
+      const base=d<14 ? 14 : d<=36 ? floor[i]+wax.plate.vol[i] : 0;
+      const surface=Math.max(wax.at(x,z),Number.isFinite(base) ? base : 0);
+      // Contact redirects the remaining length along the surface.
+      if(y+dy<surface+diameter/2) {
+        dy=clamp(surface+diameter/2-y,-ds,ds);
+        dr=Math.sqrt(Math.max(0,ds*ds-dy*dy));
+      }
+    }
+    r+=dr;
+    y+=dy;
+    angle=next;
+    points.push({x:r*u,z:r*v,y:y-f.y,angle:Math.atan2(dr,dy),s:end});
+    start=end;
+  }
+  w.dx=r*u;
+  w.dz=r*v;
+  w.rise=y-f.y;
+  w.bent=curvature>0;
+}
+
+function usable(f) {
+  return !f.spent && f.y>=18 && f.wick.length>=1 && f.wick.rise>0;
 }
 
 export class Simulation {
@@ -58,7 +104,7 @@ export class Simulation {
         id,x,z,y,rings,contact:rings.slice(0,2).flat(),lit:true,cool:0,
         wick:{end:y+12,radius,azimuth:Math.PI/4},path:Array.from({length:72},()=>({x,z}))
       };
-      updateWick(f,config,0);
+      updateWick(f,config,0,this.wax);
       this.flame(f,1);
       return f;
     });
@@ -66,14 +112,14 @@ export class Simulation {
   }
 
   get lit() { return this.fires.some(f=>f.lit); }
-  get canLight() { return this.fires.some(f=>!f.spent && f.y>=18 && f.wick.length>=1); }
+  get canLight() { return this.fires.some(usable); }
   total(key) { return this.fires.reduce((sum,f)=>f.lit ? sum+f[key] : sum,0); }
 
   relight() {
     this.flow = new Flow();
     this.strokes.length=0;
     for (const f of this.fires) {
-      f.lit = !f.spent && f.y>=18 && f.wick.length>=1;
+      f.lit=usable(f);
       if (f.lit) {
         f.cool=0;
         this.flame(f,1);
@@ -150,7 +196,7 @@ export class Simulation {
       // melt within one rendered frame. Re-evaluate supply on wax time.
       for(const f of this.fires) {
         f.y=this.wax.at(f.x,f.z);
-        updateWick(f,this.config,tick);
+        updateWick(f,this.config,tick,this.wax);
         if(f.lit) this.fuelSupply(f);
       }
     }
