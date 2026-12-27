@@ -1,4 +1,4 @@
-import { familiesOfMoves, chord, midiNotes, mod, rootName, symbol, keyName, shapes } from './harmony.js';
+import { familiesOfMoves, chord, midiNotes, mod, notes, rootName, symbol, keyName, shapes } from './harmony.js';
 
 // Match the notes that actually sound, low to high, without voice crossings.
 // Match all voices of the smaller chord. Extra notes enter or leave independently.
@@ -244,7 +244,7 @@ export function landscape(list, lens, from, k, w, h, exitX) {
       const steps = mod((c.r - k) * 7),
         r = ring;
       [tx, ty] = polar(cx, cy, r, (steps * Math.PI) / 6);
-      tag = rootName(c.r, k);
+      tag = notes(c)[0];
     } else {
       tx = 40 + ((w - 80) * move.cost) / maxTravel;
       ty = cy - ((h * 0.5 - 38) * move.bass) / maxBass;

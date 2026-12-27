@@ -25,7 +25,7 @@ import {
   suggest,
 } from './harmony.js';
 import { icon, color, label, glyph, circle } from './graphics.js';
-import { play, stop, midi, setVolume, pianoFeel } from './sound.js';
+import { play, stop, midi, setTempo, setVolume, pianoFeel } from './sound.js';
 import { askClaude } from './coach.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -258,7 +258,7 @@ function setBpm(n) {
   $('#tempo b').textContent = state.bpm;
   if ($('#bpm')) $('#bpm').value = state.bpm;
   store();
-  if (playing) playPhrase();
+  if (playing) setTempo(state.bpm);
 }
 function volume(n) {
   $('#volume').value = n;
@@ -1706,7 +1706,7 @@ $('#key').onclick = $('#introKey').onclick = (event) => {
   update();
 };
 function qualityControls(c, quick) {
-  const { type, types, extensions } = chordOptions(c.q);
+  const { type, types, extensions } = chordOptions(c);
   function option(name, q, toggle) {
     if (q === undefined) return '<button disabled>' + name + '</button>';
     const active = q === c.q;
@@ -1779,7 +1779,7 @@ function editor(i, part) {
     ? infoHeading(c, 'Chord ' + (i + 1) + ' · ' + beats(c.beats))
     : `<div class="infoHead"><div><b>${length()} chords</b><small>${beats(total(selected))} · ${start() + 1}–${end()}</small></div></div>`;
   const root = `<div class="editRoot"><small>Root</small>
-      <div class="switches">${button('lower', 'minus', 'Root down one semitone')}<b>${rootName(c.r, c.k)}</b>${button('raise', 'add', 'Root up one semitone')}</div></div>`;
+      <div class="switches">${button('lower', 'minus', 'Root down one semitone')}<b>${notes(c)[0]}</b>${button('raise', 'add', 'Root up one semitone')}</div></div>`;
   const bass = `<div class="editBass"><small>Bass note</small><div class="switches">${switches(range(notes(c).length), c.inv, (n) => notes(c)[n], 'bass')}</div></div>`;
   const controls = `<div class="chordEdit" style="--tone:${color(c)}">
       ${head}
@@ -1978,6 +1978,17 @@ $('#track').onpointerdown = (e) => {
     },
   );
 };
+// Keep the chord editor open so changes can be stepped through by ear.
+function undoFromKeyboard(redo) {
+  const [from, to] = redo ? [future, past] : [past, future];
+  if (!from.length) return;
+  const editing = anchor && pop.querySelector('.chordEdit');
+  const inClip = anchor?.closest('.clip');
+  historyStep(from, to);
+  if (!editing || gap()) return;
+  if (inClip) editor(start(), '.menu');
+  else if (length() === 1) qualityPopup();
+}
 $('#undo').onclick = () => historyStep(past, future);
 $('#redo').onclick = () => historyStep(future, past);
 $('#clear').onclick = () => {
@@ -2080,6 +2091,11 @@ $('#askClaude').onclick = () => {
 };
 document.addEventListener('keydown', (e) => {
   if ($('#modal').open) return;
+  const cmd = e.ctrlKey || e.metaKey;
+  if (cmd && e.code === 'KeyZ' && !e.target.matches('input')) {
+    e.preventDefault();
+    return undoFromKeyboard(e.shiftKey);
+  }
   if (anchor) {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -2100,15 +2116,10 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') e.target.blur();
     return;
   }
-  const cmd = e.ctrlKey || e.metaKey;
   if (e.key === 'Escape') return preview ? $('#reset').click() : select(state.list.length, null);
   if (e.code === 'Space' && !e.repeat && !e.target.matches('button:focus-visible')) {
     e.preventDefault();
     $('#play').click();
-  }
-  if (cmd && e.code === 'KeyZ') {
-    e.preventDefault();
-    $(e.shiftKey ? '#redo' : '#undo').click();
   }
   if (e.key === '/') {
     e.preventDefault();

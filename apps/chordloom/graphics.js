@@ -84,10 +84,9 @@ const pigments = [
 ];
 export const color = (c) => pigments[mod(c.r - c.k)];
 export function label(c) {
+  const names = notes(c);
   const quality = c.q.replace(/^m(?!aj)/, '<span>m</span>');
-  return (
-    rootName(c.r, c.k) + '<sup>' + quality + '</sup>' + (c.inv ? '<sub>/' + notes(c)[c.inv] + '</sub>' : '')
-  );
+  return names[0] + '<sup>' + quality + '</sup>' + (c.inv ? '<sub>/' + names[c.inv] + '</sub>' : '');
 }
 
 // Pitch classes are clockwise from C. Small glyphs use the same map as the instrument.

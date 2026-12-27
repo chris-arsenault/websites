@@ -109,12 +109,23 @@ export function rootName(r, k) {
   if (step >= 0) return spell((letters.indexOf(tonic(k)[0]) + step) % 7, r);
   return (tonic(k).includes('♯') || [2, 4, 7, 9, 11, 16, 23].includes(k) ? sharp : names)[r];
 }
+// A root outside the key takes the spelling with fewer accidentals in its chord,
+// so E major leads to C♯m rather than D♭m. The key breaks ties.
 export function notes({ r, q, k }) {
-  const letter = letters.indexOf(rootName(r, k)[0]);
-  return shapes.get(q).tones.map((t) => spell((letter + t.step) % 7, r + t.pitch));
+  const spellFrom = (name) => {
+    const letter = letters.indexOf(name[0]);
+    return shapes.get(q).tones.map((t) => spell((letter + t.step) % 7, r + t.pitch));
+  };
+  const usual = spellFrom(rootName(r, k));
+  if (scale(k).includes(mod(r - k))) return usual;
+  const accidentals = (list) => list.join('').length - list.length;
+  return [names[r], sharp[r]]
+    .map(spellFrom)
+    .reduce((best, other) => (accidentals(other) < accidentals(best) ? other : best), usual);
 }
 export function symbol(c) {
-  return rootName(c.r, c.k) + c.q + (c.inv ? '/' + notes(c)[c.inv] : '');
+  const names = notes(c);
+  return names[0] + c.q + (c.inv ? '/' + names[c.inv] : '');
 }
 export function roman({ r, k, q }) {
   const degree = ['I', '♭II', 'II', '♭III', 'III', 'IV', '♯IV', 'V', '♭VI', 'VI', '♭VII', 'VII'][mod(r - k)];
@@ -170,7 +181,15 @@ function chordType(q, pitches = shapes.get(q).tones.map((t) => t.pitch)) {
   if (pitches.includes(3)) return pitches.includes(6) ? 'Dim' : 'Minor';
   return 'Major';
 }
-export function chordOptions(q) {
+// Remember which seventh a major chord had while trying its other types.
+function flatSeventh(c) {
+  const pitches = shapes.get(c.q).tones.map((t) => t.pitch);
+  if (pitches.includes(11)) return false;
+  if (chordType(c.q) === 'Major') return dominant(c) || undefined;
+  return c.flatSeventh ?? (dominant(c) || undefined);
+}
+export function chordOptions(c) {
+  const { q } = c;
   const pitches = shapes.get(q).tones.map((t) => t.pitch);
   const type = chordType(q, pitches);
   const extensions = { ...chordTypes[type] };
@@ -184,7 +203,8 @@ export function chordOptions(q) {
   const types = {};
   for (const [name, options] of Object.entries(chordTypes)) {
     if (name === type) types[name] = q;
-    else if (name === 'Major' && ['7', '9', '11', '13'].includes(key)) types[name] = 'maj' + key;
+    else if (name === 'Major' && ['7', '9', '11', '13'].includes(key))
+      types[name] = (flatSeventh(c) ? '' : 'maj') + key;
     else types[name] = options[key] ?? options.plain;
   }
   return { type, types, extensions };
@@ -196,7 +216,7 @@ export function withQuality(c, q) {
   // Prefer the same bass note, then the same inversion degree (e.g. E → E♭).
   const pitch = target.findIndex((t) => mod(t.pitch) === mod(bass.pitch));
   const degree = target.findIndex((t) => t.step === bass.step);
-  return { ...c, q, inv: pitch >= 0 ? pitch : Math.max(0, degree) };
+  return { ...c, q, inv: pitch >= 0 ? pitch : Math.max(0, degree), flatSeventh: flatSeventh(c) };
 }
 
 export function inKey(k) {
@@ -353,18 +373,14 @@ export function atHome(c) {
 const inScale = (c, k) => tones(c).every((p) => scale(k).includes(mod(p - k)));
 export function describe(c, prev, next, plan, style, matched) {
   const d = mod(c.r - c.k),
-    root = rootName(c.r, c.k),
-    minor = minorQuality(c);
+    names = notes(c),
+    root = names[0],
+    minor = minorQuality(c),
+    major = chordType(c.q) === 'Major';
   const home = plan.home;
   const name = next && symbol(next);
-  const shared = prev
-    ? tones(c)
-        .filter((p) => tones(prev).includes(p))
-        .map((p) => rootName(p, c.k))
-    : [];
-  const outside = tones(c)
-    .filter((p) => !scale(c.k).includes(mod(p - c.k)))
-    .map((p) => rootName(p, c.k));
+  const shared = prev ? names.filter((_, i) => tones(prev).includes(tones(c)[i])) : [];
+  const outside = names.filter((_, i) => !scale(c.k).includes(mod(tones(c)[i] - c.k)));
   const movement = prev ? mod(c.r - prev.r) : 0;
   const reason = (hint, why) => ({ hint, why });
   if (plan.phase === 'return' && home && id(home) === id(c))
@@ -406,7 +422,7 @@ export function describe(c, prev, next, plan, style, matched) {
     );
   if (home && id(home) === id(c))
     return reason('Recall the start', 'Bring back the opening sound early for a moment of rest.');
-  if (d === 0 && c.k >= 12 !== minor && !c.q.includes('sus') && c.q !== '5')
+  if (d === 0 && (c.k < 12 ? minor : major))
     return minor
       ? reason(
           'Turn darker',
@@ -442,7 +458,7 @@ export function describe(c, prev, next, plan, style, matched) {
       );
     if (d === 10)
       return reason('Go wider', 'The lowered note ' + outside[0] + ' gives this move a broad, open sound.');
-    if (d === 8)
+    if (d === 8 && major)
       return reason(
         'Cast a shadow',
         'A bright chord in an unexpected place can make the whole phrase feel darker.',
@@ -555,6 +571,7 @@ function continuations(prev, k, jazzy, offer) {
         49,
         'Open the chord',
         'Keep the root of ' + name + ' and lift the third and fifth a half step each.',
+        false,
       );
     }
   } else if (type === 'Aug') {
@@ -602,15 +619,16 @@ function continuations(prev, k, jazzy, offer) {
   } else if (type === 'Major' || type === 'Minor') {
     const minor = type === 'Minor';
     const relative = chord(k, root + (minor ? 3 : 9), minor ? (jazzy ? 'maj7' : '') : jazzy ? 'm7' : 'm');
+    // Name the held notes only when both chords spell them alike.
     const shared = notes(prev)
-      .filter((_, i) => tones(relative).includes(tones(prev)[i]))
+      .filter((note) => notes(relative).includes(note))
       .slice(0, 2);
     offer(
       relative,
       inScale(prev, k) ? 20 : 55,
       minor ? 'Brighten the mood' : 'Turn inward',
       'Keep ' +
-        shared.join(' and ') +
+        (shared.length === 2 ? shared.join(' and ') : 'two notes') +
         ' from ' +
         name +
         ' while switching to a ' +
@@ -653,8 +671,8 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
     });
   });
   if (prev) {
-    continuations(prev, k, jazzy, (c, score, hint, why) => {
-      add(c, score).cue = { hint, why };
+    continuations(prev, k, jazzy, (c, score, hint, why, familiar = true) => {
+      Object.assign(add(c, score), { cue: { hint, why }, familiar });
     });
   }
   for (const c of inKey(k)) add(c, jazzy === (shapes.get(c.q).tones.length === 4) ? 5 : 1);
@@ -688,7 +706,11 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
         'Lead to ' + symbol(returning),
         'Leave tension here so ' + symbol(returning) + ' feels like the answer.',
       ],
-      [home, 'Return to start', 'Repeat the opening chord to tie the end of the line to its beginning.'],
+      [
+        { ...home, k },
+        'Return to start',
+        'Repeat the opening chord to tie the end of the line to its beginning.',
+      ],
       [soft, 'Soft landing', 'Keep the home note with a softer, less final color.'],
       [
         chord(k, k + 5, k < 12 ? '' : 'm'),
@@ -752,7 +774,7 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
     if (list[index] && id(c) === id(list[index])) continue;
     const repeat = prev && id(c) === id(prev);
     const pull = landing && dominant(c);
-    const natural = inside || item.matched || resolve || pull || item.cue;
+    const natural = inside || item.matched || resolve || pull || item.familiar;
     // A new note can be a familiar stylistic move. Reserve "surprise" for
     // departures without that support, even if the chosen mood favors them.
     const gentle =

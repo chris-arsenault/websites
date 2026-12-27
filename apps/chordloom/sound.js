@@ -5,7 +5,8 @@ let context,
   master,
   volume = 0.72,
   timer,
-  run = 0;
+  run = 0,
+  retime = () => {};
 const samples = new Map();
 const active = new Set();
 
@@ -35,8 +36,11 @@ function load(i) {
   return samples.get(i);
 }
 
+// Change the speed of the current playback without losing its place.
+export const setTempo = (bpm) => retime(bpm);
 export function stop() {
   run++;
+  retime = () => {};
   clearInterval(timer);
   for (const { source, envelope } of active) {
     const now = context.currentTime;
@@ -206,6 +210,22 @@ export async function play(
 ) {
   stop();
   const current = run;
+  const scheduled = [];
+  let seconds = 60 / bpm,
+    events = [],
+    at = 0;
+  retime = (next) => {
+    const ratio = 60 / next / seconds;
+    seconds *= ratio;
+    if (!events.length) return;
+    const now = context.currentTime;
+    at = now + (at - now) * ratio;
+    for (const e of scheduled) {
+      e.at = now + (e.at - now) * ratio;
+      e.duration *= ratio;
+    }
+    for (const e of events) e.duration *= ratio;
+  };
   if (!context) {
     context = new AudioContext();
     master = context.createGain();
@@ -230,9 +250,8 @@ export async function play(
     }
   }
   if (run !== current) return;
-  const seconds = 60 / bpm;
   const parts = preview ? null : arrange(list, style, meter, offset);
-  const events = list.map((c, i) => {
+  events = list.map((c, i) => {
     const duration =
       typeof preview === 'number' ? preview : preview && i === list.length - 1 ? 1.55 : c.beats * seconds;
     const hits = parts
@@ -263,10 +282,9 @@ export async function play(
       source.stop(time + duration + 0.55);
     });
   }
-  let at = context.currentTime + 0.025,
-    index = 0,
+  at = context.currentTime + 0.025;
+  let index = 0,
     stroke = 0;
-  const scheduled = [];
   function pump() {
     const now = context.currentTime;
     while (at <= now + 0.14 && index < events.length) {

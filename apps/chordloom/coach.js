@@ -1,4 +1,4 @@
-import { shapes, symbol, notes, keyName } from './harmony.js';
+import { chord, shapes, symbol, notes, keyName } from './harmony.js';
 
 function prompt(mode, state) {
   const sequence = state.list.map((c, i) => [
@@ -77,7 +77,7 @@ export async function askClaude(mode, state, signal, output, actions) {
         !why.trim()
       )
         continue;
-      const c = { ...old, r: root, q: quality, inv: inversion };
+      const c = { ...chord(old.k, root, quality, old.beats), inv: inversion };
       if (symbol(c) === symbol(old)) continue;
       const article = document.createElement('article');
       article.innerHTML =
