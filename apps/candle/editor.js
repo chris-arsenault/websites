@@ -1,4 +1,4 @@
-import { chooseReading } from './secrets.js';
+import { chooseReading } from './secrets.js?v=3';
 import { defaults, footprint, stocks } from './stock.js';
 
 const $=selector=>document.querySelector(selector);

@@ -38,29 +38,53 @@ function smooth(x) {
   return x*x*(3-2*x);
 }
 
+function glyph(word) {
+  let key=0;
+  for(const c of word) key=(key*31+c.codePointAt(0))>>>0;
+  return {target:curves[key%curves.length],sign:key&16 ? 1 : -1};
+}
+
+// Project a circle onto the tabletop. Repeat short sequences whole so
+// that a brief passage still encircles the saucer.
+function circle(words) {
+  const count=words.length*Math.ceil(14/words.length);
+  const marks=[];
+  for(let i=0;i<count;i++) {
+    const {target,sign}=words[i%words.length];
+    const angle=Math.PI-i*2*Math.PI/count;
+    const c=Math.cos(angle), s=Math.sin(angle);
+    const points=target.map(({x,y})=>{
+      const r=46+(y-16)*.41, t=x*sign*Math.min(.4,9/count);
+      return [r*c-t*s,(r*s+t*c)*.36-5.6];
+    });
+    marks.push(points);
+  }
+  return marks;
+}
+
 const burns=new WeakMap();
 export function reading(state) {
   let book=burns.get(state);
   if(!book) {
     const [,text]=chooseReading(state.config.reading);
-    book={text,words:text.split(' '),progress:0};
+    const words=text.split(' '), glyphs=words.map(glyph);
+    book={words,glyphs,marks:circle(glyphs),etched:new Path2D(),completed:0,progress:0};
     burns.set(state,book);
   }
-  // Use the fall of the melt surface, including runoff. The cast starts
-  // at 78 mm and the wick loses its feed at 18 mm. A refill can't erase ink.
-  const height=state.fires.reduce((sum,f)=>sum+f.y,0)/state.fires.length;
-  const p=book.progress=Math.max(book.progress,clamp((78-height)/60));
-  const reveal=clamp((p-.5)/.46);
-  const cursor=reveal*book.words.length;
-  const index=p<.5 ? Math.floor(state.time/6)%book.words.length :
-    Math.min(book.words.length-1,Math.floor(cursor));
-  const word=book.words[index];
-  let key=0;
-  for(const c of word) key=(key*31+c.codePointAt(0))>>>0;
+  // A gust can put the flame out long before the fuel is exhausted.
+  const spent=!state.lit && !state.canLight;
+  if(spent) book.ended??=state.time;
+  if(state.lit) {
+    // The melt surface starts at 78 mm and the wick loses feed at 18 mm.
+    const height=state.fires.reduce((sum,f)=>sum+f.y,0)/state.fires.length;
+    book.progress=Math.max(book.progress,clamp((78-height)/60));
+  }
+  const p=spent ? 1 : book.progress;
+  const cursor=clamp((p-.75)/.25)*book.marks.length;
+  const index=p<.75 ? Math.floor(state.time/6) : Math.min(book.marks.length-1,Math.floor(cursor));
+  const {target,sign}=book.glyphs[index%book.glyphs.length];
   // Ease between strokes on the room clock, even when several letters
   // arrive in a single time-lapse step.
-  const target=curves[key%curves.length];
-  const sign=key&16 ? 1 : -1;
   if(!book.curve) book.curve=target.map(({x,y})=>({x:x*sign,y}));
   const blend=1-Math.exp(-8*(state.time-(book.time??state.time)));
   book.time=state.time;
@@ -72,11 +96,12 @@ export function reading(state) {
   const pulse=.5+.5*Math.cos(state.time*1.05);
   const fold=smooth((p-.06)/.55);
   return {
-    book,index,cursor,curve:book.curve,
+    book,cursor,curve:book.curve,
     wick:state.fires.find(f=>f.lit),time:state.time,
     strength:fold*(.3+.7*fold+(.7-.48*fold)*pulse),
     fold:fold*(.57+.43*fold+.43*(1-fold)*pulse),
-    reflection:smooth((p-.5)/.025),pan:smooth((p-.26)/.24)
+    translation:spent ? smooth((state.time-book.ended)/1.6) : 0,
+    pan:smooth((p-.55)/.2)
   };
 }
 
@@ -92,7 +117,7 @@ function filament(ctx,path,opacity) {
 // Flow is sampled at the *folded* height. Crossing strands then move
 // together in a gust, while the small eddies still separate the fibres.
 export function curl(ctx,mark,axis,scale,origin) {
-  const {curve,fold,strength,time,book}=mark;
+  const {curve,fold,strength,time}=mark;
   const fade=ctx.createLinearGradient(0,0,0,-35);
   fade.addColorStop(0,'transparent');
   fade.addColorStop(.28,'#c7b598');
@@ -112,8 +137,50 @@ export function curl(ctx,mark,axis,scale,origin) {
       const sway=Math.sin(phase*1.7)*(.27+.42*u)+thread*.51*Math.cos(phase);
       path.lineTo(drift+x*fold+sway,-h);
     }
-    if(thread===0) book.mirror=path;
     filament(ctx,path,strength*(thread===0 ? .81 : .25));
+  }
+  ctx.restore();
+}
+
+function trace(path,points,last) {
+  path.moveTo(...points[0]);
+  for(let j=1;j<=last;j++) path.lineTo(...points[j]);
+}
+
+// Completed strokes stay fixed in the wood. Only the advancing tip
+// needs a new path as the candle burns down.
+export function brand(ctx,mark) {
+  const {book,cursor,time,wick}=mark;
+  if(!cursor) return;
+  while(book.completed<Math.floor(cursor)) {
+    trace(book.etched,book.marks[book.completed++],samples);
+  }
+  const points=book.marks[book.completed];
+  const ink=new Path2D(book.etched);
+  const last=Math.floor((cursor-book.completed)*samples);
+  if(points) trace(ink,points,last);
+  ctx.save();
+  ctx.lineJoin=ctx.lineCap='round';
+  // A charred groove around a fine, still-glowing core.
+  function stroke(width,color) {
+    ctx.lineWidth=width;
+    ctx.strokeStyle=color;
+    ctx.stroke(ink);
+  }
+  stroke(1.13,'#18080199');
+  stroke(.72,'#220803');
+  ctx.globalCompositeOperation='lighter';
+  stroke(1.8,'#fd5e0815');
+  stroke(.82,'#ff5d1933');
+  stroke(.34,wick ? '#f68b35c9' : '#ffb653');
+  if(points && wick) {
+    const [x,y]=points[last];
+    const glow=ctx.createRadialGradient(x,y,0,x,y,2.6+.35*Math.sin(time*9));
+    glow.addColorStop(0,'#fff5c8');
+    glow.addColorStop(.2,'#ffa22bc0');
+    glow.addColorStop(1,'#ff3d0000');
+    ctx.fillStyle=glow;
+    ctx.fillRect(x-3,y-3,6,6);
   }
   ctx.restore();
 }
@@ -131,8 +198,7 @@ function lines(ctx,words,width) {
   return [...rows,line];
 }
 
-// Measure the finished lines in advance so old letters stay in place
-// as the reflection writes the next word into the grain of the table.
+// Reserve space in front of the ring before the English appears.
 export function tableLayout(ctx,mark,w,h,base,unit) {
   const {book}=mark;
   if(book.layout?.w===w && book.layout.h===h) return book.layout;
@@ -148,54 +214,25 @@ export function tableLayout(ctx,mark,w,h,base,unit) {
     rows=shorter;
   }
   const leading=fontSize*1.2;
-  const gap=Math.min(68,h*.074);
-  const start=unit*4+gap+fontSize;
+  const start=unit*16+fontSize;
   const controls=h-64-Math.max(49,h*.04);
   const lift=Math.max(0,base+start+leading*(rows.length-1)+18-controls);
-  return book.layout={w,h,font,leading,start,gap,lift,rows:rows.map(text=>({
+  return book.layout={w,h,font,leading,start,lift,rows:rows.map(text=>({
     text, x:-ctx.measureText(text).width/2
   }))};
 }
 
 export function inscription(ctx,mark,layout,unit) {
-  if(!mark.reflection) return;
-  const {book,cursor,index,reflection,time}=mark;
-  const {font,rows,leading,start,gap}=layout;
+  if(!mark.translation) return;
+  const {font,rows,leading,start}=layout;
   ctx.save();
   ctx.scale(1/unit,1/unit);
   ctx.globalCompositeOperation='screen';
-  ctx.save();
-  ctx.translate(0,unit*4);
-  // Reflect the same path that just passed through the smoke renderer,
-  // foreshortened against the wood. Retain its final imprint after burnout.
-  ctx.scale(gap*.086,-gap/35);
-  const fade=ctx.createLinearGradient(0,0,0,-35);
-  fade.addColorStop(0,'transparent');
-  fade.addColorStop(.42,'#ffbd5c');
-  fade.addColorStop(.59,'#ffe3a0');
-  fade.addColorStop(1,'transparent');
-  ctx.strokeStyle=fade;
-  ctx.globalCompositeOperation='lighter';
-  if(book.mirror) filament(ctx,book.mirror,reflection*(.91+.08*Math.sin(time*2)));
-  ctx.restore();
   ctx.font=font;
   ctx.fillStyle='#ffdaa0';
   ctx.shadowColor='#ff8d27';
   ctx.shadowBlur=6;
-  ctx.globalAlpha=reflection*.93;
-  const before=book.words.slice(0,index).join(' ');
-  const written=before.length+(index ? 1 : 0)+(cursor-index)*book.words[index].length;
-  let left=written;
-  for(let i=0;i<rows.length && left>0;i++) {
-    const {text,x}=rows[i], y=start+i*leading;
-    if(left>=text.length) ctx.fillText(text,x,y);
-    else {
-      const n=Math.floor(left), prefix=text.slice(0,n);
-      if(n) ctx.fillText(prefix,x,y);
-      ctx.globalAlpha*=left-n;
-      ctx.fillText(text[n],x+ctx.measureText(prefix).width,y);
-    }
-    left-=text.length+1;
-  }
+  ctx.globalAlpha=mark.translation*.93;
+  rows.forEach(({text,x},i)=>ctx.fillText(text,x,start+i*leading));
   ctx.restore();
 }

@@ -1,4 +1,4 @@
-import { curl } from './secrets.js';
+import { curl } from './secrets.js?v=3';
 import { illuminate } from './optics.js';
 
 // Project two thin filaments of the aerosol onto the image. Each slice

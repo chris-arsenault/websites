@@ -1,7 +1,7 @@
-import { reading, tableLayout, inscription } from './secrets.js';
+import { reading, tableLayout, brand, inscription } from './secrets.js?v=3';
 import { candle, holder, clipRim, resolution } from './materials.js';
 import { drawWax, behindHolder } from './liquid.js';
-import { smoke } from './smoke.js?v=2';
+import { smoke } from './smoke.js?v=3';
 import { illuminate } from './optics.js';
 import { flame } from './flame.js';
 
@@ -88,9 +88,10 @@ export function point(x,y) {
   return [p.x,-p.y];
 }
 
-function solids(state) {
+function solids(state,mark) {
   halo(0,0,63,10,[6,2,1,.91]);
   halo(0,0,37,6,[4,1,0,1]);
+  brand(ctx,mark);
   ctx.drawImage(holder,-38,-21,76,28);
   ctx.save();
   ctx.beginPath();
@@ -118,8 +119,9 @@ export function draw(state,zoom) {
   ctx.setTransform(width/w,0,0,height/h,0,0);
   const mark = reading(state);
   const home = Math.max(h*.72, Math.min(h*.786, h-94));
-  const unit = Math.min(w/85, (home - Math.min(h*.24,Math.max(60,h*.19)))/120);
-  const layout = tableLayout(ctx,mark,w,h,home,unit);
+  const heightScale = (home - Math.min(h*.24,Math.max(60,h*.19)))/120;
+  const unit = Math.min(w/(85+27*mark.pan),heightScale);
+  const layout = tableLayout(ctx,mark,w,h,home,Math.min(w/112,heightScale));
   const base = home-layout.lift*mark.pan;
   const pool = state.flow.origin;
   const magnification = 1 + zoom * (Math.min(h/88,w/38)/unit - 1);
@@ -131,7 +133,9 @@ export function draw(state,zoom) {
   const roomWidth = Math.max(h*1.16,w);
   ctx.fillStyle = '#060507';
   ctx.fillRect(0,0,w,h);
-  const shift = Math.min(0,base-h*.76);
+  // The back edge of the wood is 64.4% down the room image. Keep the
+  // far side of the ring on the table as the view opens up.
+  const shift = Math.min(0,base-h*.76,(base-27*unit-h*.644)/.712);
   ctx.drawImage(room,(w-roomWidth)/2,shift*2,roomWidth,h-shift*2);
 
   ctx.translate(w/2,base);
@@ -141,7 +145,7 @@ export function draw(state,zoom) {
   ctx.globalCompositeOperation = 'screen';
   halo(0,-2, 1.05*distance, .205*distance,[255,124,32, .14*light*(97/distance)**1.4]);
   ctx.globalCompositeOperation = 'source-over';
-  solids(state);
+  solids(state,mark);
   drawWax(ctx,pool,state.wax);
   const fires = [...state.fires].sort((a,b)=>a.z-b.z);
   for (const f of fires) {

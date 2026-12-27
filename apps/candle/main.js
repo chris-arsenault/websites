@@ -1,8 +1,8 @@
 import { sound, breeze } from './sound.js?v=2';
 import { Simulation } from './physics.js';
-import { draw, ready, point } from './scene.js?v=2';
+import { draw, ready, point } from './scene.js?v=3';
 import { gpuFlow } from './gpu.js';
-import { edit, onCast, savedCandle } from './editor.js?v=2';
+import { edit, onCast, savedCandle } from './editor.js?v=3';
 
 const $ = selector => document.querySelector(selector);
 const play = $('#play'), zoom = $('#zoom'), full = $('#full'), speed = $('#speed');
