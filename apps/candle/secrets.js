@@ -62,7 +62,8 @@ function circle(words) {
   return marks;
 }
 
-const ringStart=1-.75; // Fraction burned when 75% of the candle remains.
+const ringStart=5*60; // Seconds on the candle's burn clock.
+const glyphSeconds=6;
 const burns=new WeakMap();
 export function reading(state) {
   let book=burns.get(state);
@@ -81,8 +82,18 @@ export function reading(state) {
     book.progress=Math.max(book.progress,clamp((78-height)/60));
   }
   const p=spent ? 1 : book.progress;
-  const cursor=clamp((p-ringStart)/(1-ringStart))*book.marks.length;
-  const index=p<ringStart ? Math.floor(state.time/6) : Math.min(book.marks.length-1,Math.floor(cursor));
+  const sinceStart=state.elapsed-ringStart;
+  let cursor=0;
+  if(sinceStart>=0) {
+    // Trace the first glyph even if the melt level holds steady. Spread
+    // the rest of the passage over the remaining height of this candle.
+    book.startProgress??=p;
+    const remaining=1-book.startProgress;
+    const progress=remaining>0 ? (p-book.startProgress)/remaining : 1;
+    cursor=clamp(sinceStart/glyphSeconds)+progress*(book.marks.length-1);
+    if(spent) cursor=book.marks.length;
+  }
+  const index=sinceStart<0 ? Math.floor(state.time/glyphSeconds) : Math.min(book.marks.length-1,Math.floor(cursor));
   const {target,sign}=book.glyphs[index%book.glyphs.length];
   // Ease between strokes on the room clock, even when several letters
   // arrive in a single time-lapse step.
@@ -102,7 +113,7 @@ export function reading(state) {
     strength:fold*(.3+.7*fold+(.7-.48*fold)*pulse),
     fold:fold*(.57+.43*fold+.43*(1-fold)*pulse),
     translation:spent ? smooth((state.time-book.ended)/1.6) : 0,
-    pan:smooth((p-ringStart+.2)/.2)
+    pan:spent ? 1 : smooth(1+sinceStart/60)
   };
 }
 
