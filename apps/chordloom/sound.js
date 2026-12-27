@@ -80,7 +80,7 @@ export async function play(
   if (run !== current) return;
   const events = list.map((c) => ({
     pitches: midiNotes(c),
-    duration: preview ? 1.55 : (c.beats * 60) / bpm,
+    duration: preview ? (typeof preview === 'number' ? preview : 1.55) : (c.beats * 60) / bpm,
   }));
   const buffers = new Map();
   const indices = new Set(events.flatMap((e) => e.pitches.map(sampleIndex)));

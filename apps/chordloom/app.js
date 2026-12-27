@@ -1,4 +1,5 @@
-import { compact, coordinates, threads, lockMotion } from './flow.js';
+import { landscape, voiceTrace, transition } from './landscape.js';
+import { lockMotion } from './flow.js';
 import {
   shapes,
   families,
@@ -70,6 +71,8 @@ function valid(c) {
 let cursor = state.list.length,
   extent = null,
   pendingKey = state.key;
+let lens = 'function',
+  replacing = false;
 let tab = 'next',
   root = '',
   family = '',
@@ -92,10 +95,17 @@ const gap = () => extent === null;
 const start = () => (gap() ? cursor : Math.min(cursor, extent));
 const length = () => (gap() ? 0 : Math.abs(extent - cursor) + 1);
 const end = () => start() + length();
+// Selection edits the chords themselves. The map explores the edge leaving the selection.
+const branch = end;
+const span = () => ((!gap() || replacing) && branch() < state.list.length ? 1 : 0);
+const origin = () => state.list[branch() - 1];
+const destination = () => (span() ? state.list[branch()] : null);
+const following = () => state.list[branch() + span()] ?? (state.loop && branch() > 0 ? state.list[0] : null);
+const branchKey = () => (gap() ? pendingKey : (destination()?.k ?? state.key));
 const key = () => (gap() ? pendingKey : state.list[start()].k);
 const current = () => preview ?? (gap() ? null : state.list[start()]);
 const total = (list) => list.reduce((sum, c) => sum + c.beats, 0);
-const snapshot = () => ({ state, cursor, extent, pendingKey });
+const snapshot = () => ({ state, cursor, extent, pendingKey, replacing });
 const ord = ['Root', '1st', '2nd', '3rd', '4th', '5th', '6th'];
 function button(action, glyph, name, disabled = false) {
   return (
@@ -126,6 +136,7 @@ function store() {
   }
 }
 function point(i, j = null, k) {
+  replacing = false;
   cursor = i;
   extent = j;
   pendingKey = k ?? (i === state.list.length ? state.key : (state.list[i]?.k ?? state.key));
@@ -139,7 +150,9 @@ function change(transform, i = cursor, j = extent, k) {
   future.length = 0;
   state = structuredClone(state);
   transform(state);
+  const keepReplacement = replacing && i === cursor && j === extent && i < state.list.length;
   point(i, j, k);
+  replacing = keepReplacement;
   store();
   render(true);
 }
@@ -151,11 +164,14 @@ function historyStep(from, to) {
   const old = from.pop();
   state = { ...old.state, bpm: state.bpm, meter: state.meter, loop: state.loop };
   point(old.cursor, old.extent, old.pendingKey);
+  replacing = old.replacing;
   store();
   render(true);
 }
 function halt() {
   stop();
+  if (playing && preview) drawMap(preview, true);
+  for (const b of all('#compare button')) b.ariaPressed = false;
   playing = false;
   playingIndex = -1;
   $('#play').innerHTML = icon('play');
@@ -173,21 +189,23 @@ function audition(c) {
 }
 function proposed() {
   const list = state.list.slice();
-  if (preview) list.splice(start(), length(), preview);
+  if (preview) list.splice(branch(), span(), preview);
   return list;
 }
-function transport(from = 0, until = state.list.length, context = false) {
+function transport(from = 0, until = state.list.length, context = false, once = false) {
   halt();
   const list = context ? proposed() : state.list.slice(from, until);
   if (!list.length) return;
   playing = true;
+  drawMap(context ? preview : null);
+  if (preview) $(context ? '#alternate' : '#original').ariaPressed = true;
   $('#play').innerHTML = icon('stop');
   $('#play').ariaLabel = 'Stop playback';
   const path = state.list.map((c, i) => i);
-  if (context && preview) path.splice(start(), length(), -1);
+  if (context && preview) path.splice(branch(), span(), -1);
   play(list, {
     ...state,
-    loop: !context && state.loop,
+    loop: !once && state.loop,
     done: halt,
     tick: (i, p) => {
       const index = path[i + from];
@@ -198,12 +216,9 @@ function transport(from = 0, until = state.list.length, context = false) {
         const el =
           index === -1 ? ($('.tile[aria-pressed=true]') ?? $('#voice')) : $('.clip[data-i="' + index + '"]');
         el.classList.add('playing');
-        if (index !== -1) {
-          reveal(el);
-          const link = $('#map [data-jump="' + index + '"]');
-          link.classList.add('sounding');
-          reveal(link);
-        }
+        const link = index === -1 ? $('#map [data-trial]') : $('#map [data-jump="' + index + '"]');
+        link?.classList.add('sounding');
+        reveal(link);
       }
       $('.playing').style.setProperty('--progress', p * 100 + '%');
     },
@@ -214,7 +229,7 @@ function setBpm(n) {
   $('#tempo b').textContent = state.bpm;
   if ($('#bpm')) $('#bpm').value = state.bpm;
   store();
-  if (playing) transport();
+  if (playing) playPhrase();
 }
 function volume(n) {
   $('#volume').value = n;
@@ -235,7 +250,7 @@ function render(scroll = false) {
     state.list.length + ' chord' + (state.list.length === 1 ? '' : 's') + ' · ' + beats(total(state.list));
   $('#resume').hidden = !!state.list.length || !savedWork;
   if (!$('#resume').hidden) $('#resume').textContent = 'Resume · ' + savedWork.list.length;
-  $('#append').hidden = gap() && cursor === state.list.length;
+  $('.overview').hidden = !state.list.length;
   $('#undo').disabled = !past.length;
   $('#redo').disabled = !future.length;
   for (const id of ['play', 'start', 'export', 'clear', 'askClaude'])
@@ -246,7 +261,7 @@ function render(scroll = false) {
   if (scroll || gap()) reveal($('.clip.focus'));
 }
 function reveal(el) {
-  if (!el) return;
+  if (!el || !el.offsetWidth) return;
   const track = el.closest('#track,#map');
   const box = el.getBoundingClientRect(),
     view = track.getBoundingClientRect();
@@ -254,7 +269,7 @@ function reveal(el) {
   else if (box.right > view.right) track.scrollLeft += box.right - view.right + 2;
 }
 function clip(c, i) {
-  const focus = i === (gap() ? Math.max(0, cursor - 1) : end() - 1);
+  const focus = i === branch() - 1;
   const chosen = !gap() && i >= start() && i < end();
   const changed = c.k !== (state.list[i - 1]?.k ?? state.key);
   return `<div class="clip ${chosen ? 'selected' : ''} ${focus ? 'focus' : ''}" data-i="${i}" style="--tone:${color(c)};--length:${Math.min(12, c.beats)}">
@@ -268,39 +283,73 @@ function clip(c, i) {
     <button class="resize" aria-label="Drag to change beats">${icon('grip')}</button></div>
     <button class="splice" aria-label="Insert before ${symbol(c)}">${icon('add')}</button></div>`;
 }
+function drawMap(trial = preview, scroll = false) {
+  const map = $('#map'),
+    at = branch(),
+    n = span();
+  const seq = state.list.map((c, i) => ({ c, i }));
+  if (trial) seq.splice(at, n, { c: trial, i: n ? at : null, trial: true });
+  const widths = seq.map(({ c, trial }) =>
+    Math.max(
+      66,
+      Math.min(170, 26 * c.beats),
+      24 + symbol(c).length * 8 + (trial && n ? symbol(destination()).length * 7 + 18 : 0),
+    ),
+  );
+  const row = seq
+    .map(({ c, i, trial }, j) => {
+      const orig = trial && n ? '<s>' + symbol(destination()) + '</s>' : '';
+      const jump = i === null ? 'disabled' : 'data-jump="' + i + '"';
+      const extra = trial ? 'data-trial' : i === at && n ? 'data-next' : '';
+      return (
+        '<button ' +
+        jump +
+        ' ' +
+        extra +
+        ' aria-pressed="' +
+        (i === at - 1) +
+        '" style="--tone:' +
+        color(c) +
+        ';width:' +
+        widths[j] +
+        'px">' +
+        orig +
+        symbol(c) +
+        '</button>'
+      );
+    })
+    .join('');
+  map.innerHTML =
+    '<div class="sequence">' +
+    voiceTrace(state.list, widths, trial, at, n) +
+    '<div class="row">' +
+    row +
+    '</div></div>';
+  if (scroll) {
+    reveal(map.querySelector('[aria-pressed=true]'));
+    reveal(map.querySelector('[data-trial],[data-next]'));
+  }
+}
 function drawLane() {
-  const empty = !state.list.length;
+  const empty = !branch();
   $('#intro').hidden = !empty;
+  $('#intro h2').innerHTML = state.list.length
+    ? replacing
+      ? 'Try another<br>first chord'
+      : 'Insert at<br>the start'
+    : 'Choose your<br>first chord';
   $('#track').hidden = empty;
   $('#lane').innerHTML = state.list.map(clip).join('');
-  $('#map').innerHTML = state.list
-    .map(
-      (c, i) =>
-        `<button data-jump="${i}" style="--tone:${color(c)};width:${Math.min(200, Math.max(62, 32 * c.beats))}px" aria-label="Jump to ${i + 1}, ${symbol(c)}">${symbol(c)}</button>`,
-    )
-    .join('');
-  const n = gap() ? Math.max(0, cursor - 1) : end() - 1;
-  if (!empty) {
-    const link = all('#map button')[n];
-    link.ariaPressed = true;
-    reveal(link);
-    const focused = $('.clip.focus');
-    $('#track').scrollLeft = focused.offsetLeft + focused.offsetWidth - $('#track').clientWidth;
-  }
+  if (!empty) $('#track').scrollLeft = $('#track').scrollWidth;
   const status = $('#context');
-  if (gap())
-    status.innerHTML =
-      cursor === state.list.length
-        ? ''
-        : 'Insert before ' + symbol(state.list[cursor]) + button('exit', 'x', 'Return to end');
+  if (gap()) status.innerHTML = '';
   else
     status.innerHTML =
       button('left', 'left', 'Move left', start() === 0) +
       button('right', 'right', 'Move right', end() === state.list.length) +
       button('repeat', 'duplicate', 'Duplicate') +
       button('range', 'loop', 'Play selection') +
-      button('delete', 'trash', 'Delete selection') +
-      button('exit', 'x', 'Return to end');
+      button('delete', 'trash', 'Delete selection');
 }
 $('#map').onclick = (e) => {
   const b = e.target.closest('button');
@@ -309,7 +358,8 @@ $('#map').onclick = (e) => {
     select(e.shiftKey && !gap() ? cursor : i, i);
   }
 };
-$('#append').onclick = () => select(state.list.length, null);
+$('#original').onclick = () => transport(0, state.list.length, false, true);
+$('#alternate').onclick = () => transport(0, 0, true, true);
 $('#resume').onclick = () => {
   if (!savedWork) return;
   halt();
@@ -343,69 +393,131 @@ function library(k) {
 function renderGrid() {
   for (const el of all('[data-tab]')) el.ariaPressed = el.dataset.tab === tab;
   $('#filters').hidden = tab !== 'all';
-  $('#root b').textContent = root === '' ? 'All roots' : rootName(+root, key());
+  $('#root b').textContent = root === '' ? 'All roots' : rootName(+root, branchKey());
   $('#family b').textContent = family || 'All types';
-  // Insert a gap or collapse the range to one slot so suggestions see both neighbors.
   const context = state.list.slice();
-  if (gap() && cursor < context.length) context.splice(cursor, 0, null);
-  else if (length() > 1) context.splice(start() + 1, length() - 1);
+  if (!span() && branch() < context.length) context.splice(branch(), 0, null);
+  const k = branchKey();
   candidates =
     tab === 'next'
-      ? suggest(context, start(), key(), state.style, state.loop, state.meter)
-      : (tab === 'key' ? inKey(key()) : library(key())).map((c) => ({ ...c, hint: notes(c).join(' · ') }));
+      ? suggest(context, branch(), k, state.style, state.loop, state.meter)
+      : (tab === 'key' ? inKey(k) : library(k)).map((c) => ({ ...c, hint: notes(c).join(' · ') }));
   $('#more').hidden = candidates.length <= limit;
   const cloud = tab === 'next';
   $('#palette').classList.toggle('cloud', cloud);
   $('#fork').hidden = !cloud;
-  $('#grid').innerHTML =
-    (cloud ? threads(candidates.map(color)) : '') +
-      candidates
-        .slice(0, limit)
-        .map(
-          (c, i) =>
-            `<button class="tile" data-n="${i}" style="--tone:${color(c)};${cloud ? coordinates(i) : ''}" aria-label="${symbol(c)}, ${c.hint}">
-    <span class="orb">${glyph(c)}<strong class="symbol">${label(c)}</strong><span class="degree">${roman(c)}</span></span>
-    <small>${c.hint}</small></button>`,
-        )
-        .join('') || '<p>No matching chords</p>';
+  const rejoin = $('#rejoin'),
+    right = following();
+  rejoin.hidden = !cloud || !right || branch() === state.list.length;
+  if (!rejoin.hidden) {
+    rejoin.style.setProperty('--tone', color(right));
+    rejoin.innerHTML =
+      '<small>' +
+      (branch() + span() === state.list.length ? 'Loop to' : 'Rejoin') +
+      '</small><strong class="symbol">' +
+      label(right) +
+      '</strong><small>' +
+      roman(right) +
+      '</small>';
+  }
+  $('#views').hidden = $('#legend').hidden = $('.explanation').hidden = !cloud;
+  grid.innerHTML =
+    candidates
+      .slice(0, limit)
+      .map(
+        (c, i) =>
+          `<button class="tile" data-n="${i}" style="--tone:${color(c)};--rank:${i}" aria-label="${symbol(c)}, ${c.hint}">
+      <span class="orb">${glyph(c)}<strong class="symbol">${label(c)}</strong><span class="degree">${roman(c)}</span></span>
+      <small>${c.hint}</small></button>`,
+      )
+      .join('') || '<p>No matching chords</p>';
+  layout();
 }
-compact.addEventListener('change', () => {
-  renderGrid();
-  renderFocus();
-});
+function layout() {
+  if (tab !== 'next' || !grid.clientWidth || !grid.clientHeight) return;
+  for (const el of all('[data-view]')) el.ariaPressed = el.dataset.view === lens;
+  const list = candidates.map((c) => (same(c, preview) ? { ...c, inv: preview.inv } : c));
+  const rejoin = $('#rejoin');
+  const exitX = rejoin.offsetWidth ? rejoin.offsetLeft + rejoin.offsetWidth / 2 : null;
+  const { points, svg, caption } = landscape(
+    list,
+    lens,
+    origin(),
+    branchKey(),
+    grid.clientWidth,
+    grid.clientHeight,
+    exitX,
+  );
+  grid.querySelector('.threads')?.remove();
+  grid.insertAdjacentHTML('afterbegin', svg);
+  const tiles = all('.tile'),
+    paths = all('[data-branch]');
+  for (const { i, x, y, d, tag } of points) {
+    const tile = tiles[i],
+      c = list[i];
+    tile.style.setProperty('--x', x + 'px');
+    tile.style.setProperty('--y', y + 'px');
+    tile.style.setProperty('--d', d + 'px');
+    tile.querySelector('.degree').textContent = roman(c) + (lens === 'motion' ? ' · ' + tag : '');
+    tile.querySelector('.symbol').innerHTML = label(c);
+    tile.ariaLabel = [symbol(c), tag, c.hint].join(', ');
+    paths[i].setAttribute('stroke', color(c));
+    paths[i].classList.toggle('lit', same(c, preview));
+  }
+  $('#caption').textContent = caption;
+}
+function routeLabel(c) {
+  const left = origin(),
+    old = destination(),
+    right = following();
+  const action = old
+    ? 'Try instead of ' + symbol(old)
+    : branch() < state.list.length
+      ? 'Insert'
+      : left
+        ? 'Next chord'
+        : 'First chord';
+  const next = c ? symbol(c) : action;
+  const tail = right ? (branch() + span() === state.list.length ? ' · loop to ' : ' → ') + symbol(right) : '';
+  $('#branchLabel').textContent =
+    (left ? symbol(left) + ' → ' : '') +
+    next +
+    tail +
+    (branchKey() !== key() ? ' · ' + keyName(branchKey()) : '');
+}
 function light(el) {
   const active = el ?? $('.tile[aria-pressed=true]');
   const hover = el && candidates[+el.dataset.n];
-  if (hover && !current() && tab === 'next') {
-    const previous = state.list[start() - 1];
-    const shared = previous ? notes(hover).filter((t) => notes(previous).includes(t)) : [];
-    $('#hint').innerHTML =
-      '<strong class="symbol" style="color:' +
-      color(hover) +
-      '">' +
-      label(hover) +
-      '</strong><span>' +
-      notes(hover).join(' · ') +
-      (shared.length ? '　Keeps ' + shared.join(', ') : '') +
-      '</span>';
-  } else if (!current() && !el) $('#hint').innerHTML = idleHint();
   for (const path of all('[data-branch]'))
     path.classList.toggle('lit', path.dataset.branch === active?.dataset.n);
   $('#palette').classList.toggle('highlight', !!active);
+  const c = hover && !same(hover, preview) ? hover : preview;
+  routeLabel(c);
+  if (
+    !playing &&
+    state.list.length &&
+    (c !== preview || $('#map [data-trial]')?.hasAttribute('data-hover'))
+  ) {
+    drawMap(c ? { ...c, beats: preview?.beats ?? destination()?.beats ?? nextBeats } : null, !!c);
+    if (c !== preview) $('#map [data-trial]')?.setAttribute('data-hover', '');
+  }
+  const detail = c ? transition(origin(), c, following(), destination()) : '';
+  $('#relation').textContent = c
+    ? [tab === 'next' ? candidates.find((x) => same(x, c))?.hint : null, detail].filter(Boolean).join(' · ')
+    : '';
+  $('#caption').hidden = !!$('#relation').textContent;
 }
 function idleHint() {
-  const text =
-    state.list.length || compact.matches || tab !== 'next'
-      ? 'Click to preview · Click again to lock in'
-      : 'Hold and sweep across chords to compare';
-  return icon('cursor') + '<span>' + text + '</span>';
+  return icon('cursor') + '<span>Click to preview · Click again to lock in</span>';
 }
 function renderFocus() {
   const c = current(),
     group = !preview && length() > 1;
   for (const el of all('.tile')) el.ariaPressed = !!same(candidates[+el.dataset.n], preview);
+  $('#compare').hidden = !preview || !state.list.length;
+  if (!playing) drawMap(preview, true);
   light();
-  const action = gap() ? (cursor === state.list.length ? 'Lock in' : 'Insert') : 'Replace';
+  const action = span() ? 'Replace' : branch() < state.list.length ? 'Insert' : 'Lock in';
   $('#reset').hidden = !preview;
   $('#intro p').textContent = preview
     ? 'Click ' + symbol(preview) + ' again to lock it in.'
@@ -445,22 +557,27 @@ function renderFocus() {
       icon('down') +
       '</button>' +
       button('hearAll', 'listen', 'Hear in context') +
-      (preview
-        ? '<button class="primary" data-action="commit">' + icon('check') + action + '</button>'
-        : '<button class="primary" data-action="exit">Continue ' + icon('arrow') + '</button>');
+      (preview ? '<button class="primary" data-action="commit">' + icon('check') + action + '</button>' : '');
   }
 }
 function choose(c, forcePreview = false) {
   if (!forcePreview && same(c, preview)) return commit();
-  const size = preview?.beats ?? (gap() ? nextBeats : total(state.list.slice(start(), end())));
-  preview = { ...chord(key(), c.r, c.q, size), inv: c.inv };
-  audition(preview);
+  const size = preview?.beats ?? destination()?.beats ?? nextBeats;
+  halt();
+  if (preview?.inv) {
+    preview = null;
+    layout();
+  }
+  preview = { ...chord(branchKey(), c.r, c.q, size), inv: c.inv };
+  const phrase = [origin(), preview, following()].filter(Boolean);
+  if (forcePreview || phrase.length === 1) audition(preview);
+  else play(phrase, { preview: Math.min(0.7, 60 / state.bpm) }).catch(audioFailure);
   renderFocus();
 }
 function commit() {
   if (!preview) return;
-  const i = start(),
-    n = length(),
+  const i = branch(),
+    n = span(),
     c = preview;
   const source = ($('#grid .tile[aria-pressed=true] .orb') ?? $('#hint')).getBoundingClientRect();
   tab = 'next';
@@ -469,11 +586,12 @@ function commit() {
   change(
     (s) => {
       s.list.splice(i, n, c);
-      if (i === s.list.length - 1 && !n) s.key = c.k;
+      if (i === s.list.length - 1) s.key = c.k;
     },
-    n || i < state.list.length ? i : i + 1,
-    n || i < state.list.length ? i : null,
+    i < state.list.length - n ? i : i + 1,
+    i < state.list.length - n ? i : null,
   );
+  audition(c);
   const target = all('.listen')[i];
   lockMotion(source, target);
 }
@@ -481,14 +599,19 @@ function select(i, j = i, listen = true) {
   halt();
   closePopup();
   point(i, j);
+  tab = 'next';
   render();
-  if (j !== null && listen) audition(state.list[i]);
+  if (j !== null && listen) audition(state.list[j]);
 }
 function adjust(field, value) {
   if (preview) {
+    halt();
     preview = { ...preview, [field]: value };
     renderFocus();
-    if (field === 'inv') audition(preview);
+    if (field !== 'beats') {
+      layout();
+      audition(preview);
+    }
   } else if (gap()) {
     nextBeats = value;
     renderFocus();
@@ -497,7 +620,7 @@ function adjust(field, value) {
       for (const c of s.list.slice(start(), end()))
         c[field] = field === 'inv' ? Math.min(value, notes(c).length - 1) : value;
     });
-    if (field === 'inv') audition(state.list[start()]);
+    if (field !== 'beats') audition(state.list[start()]);
   }
 }
 function move(to) {
@@ -524,8 +647,12 @@ function execute(action, el) {
         for (const ch of s.list.slice(i, j)) ch.r = mod(ch.r + (action === 'lower' ? -1 : 1));
       });
       break;
-    case 'exit':
-      select(state.list.length, null);
+    case 'replace':
+      halt();
+      point(i);
+      replacing = true;
+      tab = 'next';
+      render();
       break;
     case 'left':
       move(i - 1);
@@ -585,16 +712,16 @@ function execute(action, el) {
       popup(
         el,
         'Change root',
-        '<div id="wheel" style="--tone:' + color(c) + '">' + circle(c, key()) + '</div>',
+        '<div id="wheel" style="--tone:' + color(c) + '">' + circle(c, c.k) + '</div>',
         (b) => {
           const r = +b.dataset.pitch;
           closePopup();
-          choose({ ...c, r }, true);
+          adjust('r', r);
         },
       );
       break;
     case 'hearAll':
-      transport(0, 0, true);
+      transport(0, 0, true, true);
       break;
     case 'commit':
       commit();
@@ -609,16 +736,34 @@ $('#inspector').onclick = (e) => {
 $('#reset').onclick = () => {
   halt();
   preview = null;
+  layout();
   renderFocus();
 };
 const grid = $('#grid');
+new ResizeObserver(layout).observe(grid);
+$('#rejoin').onclick = () => select((branch() + span()) % state.list.length);
+$('#views').onclick = (e) => {
+  const next = e.target.closest('[data-view]');
+  if (!next) return;
+  lens = next.dataset.view;
+  layout();
+  light();
+};
 let sweep = null,
   hovered = null;
 grid.onpointerdown = (e) => {
   const el = e.target.closest('.tile');
   if (tab !== 'next' || !el || e.button !== 0) return;
   const index = +el.dataset.n;
-  sweep = { x: e.clientX, y: e.clientY, index, moved: false };
+  // An already auditioned chord can be carried across other options.
+  // Starting on a fresh chord sweeps through the intervening sounds.
+  sweep = {
+    x: e.clientX,
+    y: e.clientY,
+    index,
+    moved: false,
+    carried: same(candidates[index], preview) ? el : null,
+  };
   grid.setPointerCapture(e.pointerId);
 };
 grid.onpointermove = (e) => {
@@ -631,7 +776,11 @@ grid.onpointermove = (e) => {
     return;
   }
   if (Math.hypot(e.clientX - sweep.x, e.clientY - sweep.y) < 8 && !sweep.moved) return;
-  if (!sweep.moved || (el && +el.dataset.n !== sweep.index)) {
+  if (sweep.carried) {
+    sweep.moved = true;
+    sweep.carried.style.translate = e.clientX - sweep.x + 'px ' + (e.clientY - sweep.y) + 'px';
+    sweep.carried.style.zIndex = '3';
+  } else if (!sweep.moved || (el && +el.dataset.n !== sweep.index)) {
     sweep.moved = true;
     if (el) sweep.index = +el.dataset.n;
     choose(candidates[sweep.index], true);
@@ -667,15 +816,18 @@ grid.onkeydown = (e) => {
   }
   best?.focus();
 };
-grid.onpointercancel = () => {
+function endSweep() {
+  if (sweep?.carried) {
+    sweep.carried.style.removeProperty('translate');
+    sweep.carried.style.removeProperty('z-index');
+  }
   sweep = null;
   $('#origin').classList.remove('drop');
-};
+}
+grid.onpointercancel = endSweep;
 grid.onpointerup = (e) => {
   if (!sweep) return;
   const { index, moved } = sweep;
-  sweep = null;
-  $('#origin').classList.remove('drop');
   if (moved) {
     const bounds = $('#origin').getBoundingClientRect();
     if (
@@ -686,6 +838,7 @@ grid.onpointerup = (e) => {
     )
       commit();
   } else choose(candidates[index]);
+  endSweep();
 };
 grid.onclick = (e) => {
   const el = e.target.closest('.tile');
@@ -812,7 +965,7 @@ $('#meter').onclick = () =>
       state.meter = +v;
       store();
       render();
-      if (restart) transport();
+      if (restart) playPhrase();
     },
   );
 $('#family').onclick = () =>
@@ -833,7 +986,7 @@ $('#root').onclick = () =>
     'Root note',
     ['', ...range(12)],
     root === '' ? '' : +root,
-    (v) => (v === '' ? 'All roots' : rootName(v, key())),
+    (v) => (v === '' ? 'All roots' : rootName(v, branchKey())),
     (v) => {
       root = v;
       showTab('all');
@@ -885,13 +1038,15 @@ $('#tempo').onclick = () => {
 };
 $('#key').onclick = () => {
   let k = key();
-  const scope = gap()
-    ? cursor === state.list.length
-      ? 'next chords'
-      : 'insertion'
-    : length() === 1
-      ? 'chord ' + (start() + 1)
-      : 'selection';
+  const scope = replacing
+    ? 'replacement'
+    : gap()
+      ? cursor === state.list.length
+        ? 'next chords'
+        : 'insertion'
+      : length() === 1
+        ? 'chord ' + (start() + 1)
+        : 'selection';
   popup(
     $('#key'),
     'Key · ' + scope,
@@ -914,6 +1069,7 @@ $('#key').onclick = () => {
         change(
           (s) => {
             if (gap() && cursor === s.list.length) s.key = k;
+            else if (replacing) s.list[cursor].k = k;
             else for (const c of s.list.slice(start(), end())) c.k = k;
           },
           cursor,
@@ -983,6 +1139,7 @@ function editor(i, part) {
       switches([1, 2, 3, 4, 6, 8], c.beats, (n) => (n === 0.5 ? '½' : n), 'length') +
       '</div>' +
       '<div class="ops">' +
+      op('replace', 'route', 'Replace chord', length() > 1) +
       op('before', 'before', 'Insert before') +
       op('after', 'after', 'Insert after') +
       op('repeat', 'duplicate', 'Duplicate') +
@@ -1078,7 +1235,7 @@ $('#track').onpointerdown = (e) => {
     );
     return;
   }
-  const nodes = all('.clip');
+  const nodes = all('.clip').slice(0, branch());
   let drop = i;
   drag(
     el.querySelector('.listen'),
@@ -1115,15 +1272,18 @@ $('#clear').onclick = () => {
   change((s) => (s.list = []), 0, null);
   notify('Cleared · Undo to restore');
 };
-$('#play').onclick = () => (playing ? halt() : transport());
-$('#start').onclick = () => transport();
+function playPhrase() {
+  transport(0, state.list.length, !!preview);
+}
+$('#play').onclick = () => (playing ? halt() : playPhrase());
+$('#start').onclick = playPhrase;
 $('#loop').onclick = () => {
   const restart = playing;
   halt();
   state.loop = !state.loop;
   store();
   render();
-  if (restart) transport();
+  if (restart) playPhrase();
 };
 $('#volume').oninput = (e) => volume(+e.target.value);
 $('#mute').onclick = () => volume(+$('#volume').value ? 0 : lastVolume);
@@ -1149,12 +1309,23 @@ $('#modal').onclose = () => {
   request?.abort();
   halt();
 };
+$('#legend').onclick = () =>
+  modal(
+    'Reading the map',
+    `
+<p><b>Size and line weight</b> show relative fit for this style, key, phrase position and neighboring chords. These are rules of thumb based on chord patterns. They don’t represent measured probabilities.</p>
+<p><b>Function</b> places chords between home, departure and pull. Position blends a typical role with shared tones from the tonic, subdominant and dominant seventh. A chord can serve other roles in context.</p>
+<p><b>Circle of fifths</b> puts the key at twelve o’clock. Follow the spokes clockwise in perfect fifths. Thin lines lead displaced chords back to their positions.</p>
+<p><b>Voice leading</b> compares the piano notes against the selected chord, or the tonic at the start. Moving right increases total motion in semitones (st). Height tracks the change in bass. Extra voices enter or leave freely.</p>
+<p><b>Phrase</b> connects notes between chords, low to high. Gold traces the proposed change and dashed lines show the old connections. When replacing a chord, the two motion totals compare the original and proposed transitions on either side. A loop brings you back to the first chord.</p>`,
+  );
 $('#help').onclick = () =>
   modal(
     'Playing Chordloom',
     `
-  <p><b>Build by ear</b> · Start on the right. Click once to hear a chord and again to lock it on the left. Hold and sweep between choices to compare them. Drag one to the left to lock it in. Use the bass menu for inversions and the headphones to hear a change in context.</p>
-  <p><b>Arrange</b> · Drag a chord to move it or the grip beside its beat count to change its length. Click a locked chord to find replacements. Continue returns to the end. Use its ••• menu or right-click to insert, split or duplicate. Click a chord number to play from there.</p>
+  <p><b>Build by ear</b> · Click once to hear a possible change, then again to lock it in. Hold and sweep through the map to hear individual chords. Drag a previewed chord onto the left to lock it in.</p>
+  <p><b>Explore another route</b> · Click a chord in the phrase to try a different chord immediately after it. The rest stays in place. Click the last chord to extend the phrase. Compare Original and Variation to hear each phrase once. The main Play button loops the preview when looping is on. Escape cancels a preview.</p>
+  <p><b>Arrange</b> · Drag a chord to move it or the grip beside its beat count to change its length. Use its ••• menu or right-click to replace that chord, insert, split or duplicate. Click a chord number to play from there.</p>
   <p><b>Shape a phrase</b> · Shift-click to select a range. Audition, duplicate, move, transpose or stretch the entire phrase. Halving requires whole beats. Escape returns to the end. Space controls playback. Drag the tempo up or down.</p>
   <p><b>Shortcuts</b> · Arrow keys select chords. Shift extends the selection. Alt + arrows move it. Delete removes it. Ctrl or ⌘ with D duplicates, Z undoes, Shift + Z redoes. Press / to search.</p>
   <p>Suggestions use style, neighboring chords, key and phrase position. Roman numerals refer to the major scale. Use Resume on the empty canvas to reopen the last progression saved in this browser.</p>

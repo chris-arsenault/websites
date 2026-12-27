@@ -54,7 +54,22 @@
     <section id="canvas" aria-label="Build a progression">
       <div class="row overview">
         <span id="count"></span><div class="row" id="map" aria-label="Jump to chord"></div>
-        <button id="append" data-icon="add">Continue</button>
+        <div id="compare" hidden>
+          <button id="original" data-icon="play">Original</button>
+          <button id="alternate" data-icon="play">Variation</button>
+        </div>
+      </div>
+      <div class="viewbar row">
+        <div id="branchLabel"></div>
+        <div id="views" class="row" role="group" aria-label="Harmonic map">
+          <button data-view="function">Function</button>
+          <button data-view="fifths">Circle of fifths</button>
+          <button data-view="motion">Voice leading</button>
+        </div>
+        <button id="legend" data-icon="help" aria-label="How to read the map">Size shows style fit</button>
+      </div>
+      <div class="row explanation">
+        <span id="caption"></span><span id="relation"></span>
       </div>
       <div class="stage">
         <div id="origin">
@@ -68,6 +83,7 @@
         </div>
         <div id="fork"></div>
         <div id="palette">
+          <button id="rejoin" hidden></button>
           <div id="filters" class="row" hidden>
             <input id="query" type="search" placeholder="Find a chord" aria-label="Find a chord">
             <button id="root" class="outline"><b></b><i data-icon="down"></i></button>

@@ -284,9 +284,13 @@ export function suggest(list, index, k, style, loop, meter = 4) {
   }
   const sorted = [...pool.values()].sort((a, b) => b.score - a.score);
   const chosen = [];
-  for (const { c } of sorted) {
+  for (const { c, score } of sorted) {
     if (chosen.filter((x) => x.r === c.r).length >= 2) continue;
-    chosen.push({ ...c, hint: reason(c, prev, next) });
+    chosen.push({
+      ...c,
+      fit: Math.max(0, score) / Math.max(1, sorted[0].score),
+      hint: reason(c, prev, next),
+    });
     if (chosen.length === 8) break;
   }
   return chosen;
