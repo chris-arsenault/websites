@@ -1726,9 +1726,17 @@ function qualityControls(c, quick) {
   const buttons = Object.entries(types)
     .map(([name, q]) => option(name, q, false))
     .join('');
+  // The cloud still replaces this chord. Show what the empty slot will offer
+  // without moving the selection out of the editor.
+  let after = '';
+  if (end() === state.list.length) {
+    const plan = position(state.list, end(), state.meter, state.bars, nextBeats);
+    const next = suggest(state.list, end(), state.key, state.style, plan, state.mood);
+    after = `<div class="infoFoot" aria-live="polite"><span>Next chords</span><b>${next.slice(0, 3).map(symbol).join(' · ')}</b></div>`;
+  }
   return `<small>Chord type</small><div class="switches types">${buttons}</div>
     <small>Extensions</small><div class="switches">${option('Plain', extensions.plain, false)}${stack}</div>
-    <div class="switches added">${choices(['6', 'add9', 'add11'])}</div>`;
+    <div class="switches added">${choices(['6', 'add9', 'add11'])}</div>${after}`;
 }
 function qualityPopup() {
   const c = destination();

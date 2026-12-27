@@ -162,7 +162,7 @@ const chordTypes = {
   Sus4: { plain: 'sus4', 7: '7sus4', maj7: 'maj7sus4', 9: '9sus4', 13: '13sus4' },
   Power: { plain: '5' },
 };
-function chordType(q, pitches) {
+function chordType(q, pitches = shapes.get(q).tones.map((t) => t.pitch)) {
   if (q === '5') return 'Power';
   if (q.includes('sus2')) return 'Sus2';
   if (q.includes('sus4')) return 'Sus4';
@@ -509,6 +509,117 @@ export function describe(c, prev, next, plan, style, matched) {
   );
 }
 
+// A triad and its extensions can play the same role in a style pattern.
+// A dominant seventh has a different pull from a major seventh on the same root.
+function matchesPattern(c, model) {
+  return c && c.r === model.r && dominant(c) === dominant(model) && chordType(c.q) === chordType(model.q);
+}
+
+function continuations(prev, k, jazzy, offer) {
+  const type = chordType(prev.q);
+  const root = prev.r;
+  const target = (r, minor = inScale(chord(k, r, 'm'), k)) => {
+    const triad = chord(k, r, minor ? 'm' : '');
+    const seventh = chord(k, r, minor ? 'm7' : 'maj7');
+    return jazzy && inScale(seventh, k) ? seventh : triad;
+  };
+  const name = symbol(prev);
+  if (type === 'Dim') {
+    const up = target(root + 1);
+    offer(
+      up,
+      84,
+      'Rise a half step',
+      'The root of ' +
+        name +
+        ' is one half step below ' +
+        symbol(up) +
+        '. Listen for the tension to release as it rises.',
+    );
+    if (prev.q.endsWith('♭5')) {
+      const fifth = chord(k, root + 5, '7');
+      offer(
+        fifth,
+        92,
+        'Set up a minor turn',
+        name +
+          ' and ' +
+          symbol(fifth) +
+          ' often lead into a minor chord on ' +
+          rootName(mod(root + 10), k) +
+          '.',
+      );
+    } else {
+      offer(
+        chord(k, root, ''),
+        49,
+        'Open the chord',
+        'Keep the root of ' + name + ' and lift the third and fifth a half step each.',
+      );
+    }
+  } else if (type === 'Aug') {
+    const raised = notes(prev)[2];
+    const fourth = target(root + 5);
+    offer(
+      fourth,
+      85,
+      'Settle the fifth',
+      'The raised fifth in ' +
+        name +
+        ' (' +
+        raised +
+        ') ' +
+        (minorQuality(fourth) ? 'stays in place as the third of ' : 'rises a half step into the third of ') +
+        symbol(fourth) +
+        '.',
+    );
+    offer(
+      target(root + 9, true),
+      63,
+      'Lift one note',
+      'Keep the root and third of ' +
+        name +
+        '. Raise ' +
+        raised +
+        ' a half step to hear the new minor chord.',
+    );
+  } else if (type === 'Sus2' || type === 'Sus4') {
+    const plain = chord(k, root, inScale(chord(k, root, 'm'), k) ? 'm' : '');
+    if (dominant(prev)) plain.q = '7';
+    offer(
+      plain,
+      82,
+      'Release the suspension',
+      'Keep the root of ' + name + ' and let ' + notes(prev)[1] + ' move to ' + notes(plain)[1] + '.',
+    );
+  } else if (dominant(prev)) {
+    offer(
+      target(root + 5),
+      42,
+      'Release tension',
+      'The third of ' + name + ' rises a half step to the new root, giving the ear a landing point.',
+    );
+  } else if (type === 'Major' || type === 'Minor') {
+    const minor = type === 'Minor';
+    const relative = chord(k, root + (minor ? 3 : 9), minor ? (jazzy ? 'maj7' : '') : jazzy ? 'm7' : 'm');
+    const shared = notes(prev)
+      .filter((_, i) => tones(relative).includes(tones(prev)[i]))
+      .slice(0, 2);
+    offer(
+      relative,
+      inScale(prev, k) ? 20 : 55,
+      minor ? 'Brighten the mood' : 'Turn inward',
+      'Keep ' +
+        shared.join(' and ') +
+        ' from ' +
+        name +
+        ' while switching to a ' +
+        (minor ? 'major' : 'minor') +
+        ' sound.',
+    );
+  }
+}
+
 export function suggest(list, index, k, style, plan, mood, pinned) {
   const before = list.slice(0, index),
     prev = before.at(-1);
@@ -521,6 +632,7 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
     item.score += points;
     item.matched ||= matched;
     pool.set(id(c), item);
+    return item;
   }
   const patterns = k < 12 ? styles[style] : [...styles[style], ...minorMoves];
   patterns.forEach((row, i) => {
@@ -528,18 +640,23 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
     chain.forEach((c, j) => {
       const left = chain.at(j - 1),
         right = chain[(j + 1) % chain.length];
-      const matched = prev ? prev.r === left.r : j === 0;
+      const matched = prev ? matchesPattern(prev, left) : j === 0;
       let score = 2 + (j === index % chain.length ? 4 : 0);
       if (!prev && !j) score += 18;
-      if (prev?.r === left.r) {
-        score += prev.q === left.q ? 30 : 17;
-        if (before.at(-2)?.r === chain.at(j - 2).r) score += 24;
+      if (prev && matched) {
+        score += prev.q === left.q ? 30 : 23;
+        if (matchesPattern(before.at(-2), chain.at(j - 2))) score += 24;
       }
-      if (next?.r === right.r) score += 24;
+      if (matchesPattern(next, right)) score += 24;
       if (style === 'Blues' && i === 0 && j === Math.floor(elapsed / plan.meter) % 12) score += 100;
       add(c, score / (1 + i * 0.09), matched);
     });
   });
+  if (prev) {
+    continuations(prev, k, jazzy, (c, score, hint, why) => {
+      add(c, score).cue = { hint, why };
+    });
+  }
   for (const c of inKey(k)) add(c, jazzy === (shapes.get(c.q).tones.length === 4) ? 5 : 1);
   for (const t of ['57', '5sus4', '4m', 'b7M', 'b6M', 'b2M', 'b5M', '37', '27', '67', '1add9', '2m7'])
     add(decode(t, k), 4);
@@ -612,6 +729,7 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
     pool.get(id(home)).c = { ...home, k };
   }
   if (pinned) add(pinned, 0);
+  const previousNotes = prev ? tones(prev) : [];
   for (const item of pool.values()) {
     const { c } = item,
       d = mod(c.r - k);
@@ -620,6 +738,8 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
     const resolve = prev && dominant(prev) && leads(prev, c);
     if (feel.color?.test(c.q)) item.score += 25;
     if (!d && inside && phase === 'start') item.score += 42;
+    const shared = tones(c).filter((p) => previousNotes.includes(p)).length;
+    if (prev && prev.r !== c.r) item.score += 4 * shared;
 
     if (resolve) item.score += 60;
     if (landing) item.score += dominant(c) ? 40 : 15;
@@ -632,15 +752,15 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
     if (list[index] && id(c) === id(list[index])) continue;
     const repeat = prev && id(c) === id(prev);
     const pull = landing && dominant(c);
-    const natural = inside || item.matched || resolve || pull;
+    const natural = inside || item.matched || resolve || pull || item.cue;
     // A new note can be a familiar stylistic move. Reserve "surprise" for
     // departures without that support, even if the chosen mood favors them.
     const gentle =
       tones(c).filter((p) => !scale(k).includes(mod(p - k))).length === 1 &&
-      (prev ? tones(c).some((p) => tones(prev).includes(p)) : [5, 7, 10].includes(d));
+      (prev ? shared > 0 : [5, 7, 10].includes(d));
     item.group = natural ? 0 : gentle ? 1 : 2;
     if (repeat && style !== 'Blues' && phase !== 'return' && !(pinned && id(c) === id(pinned))) continue;
-    item.reason = describe(c, prev, next, plan, style, item.matched);
+    item.reason = item.cue ?? describe(c, prev, next, plan, style, item.matched);
     if (phase === 'return' && d === 0 && c.q === (k < 12 ? '' : 'm') && !atHome(prev)) {
       item.reason = {
         resolution: true,
