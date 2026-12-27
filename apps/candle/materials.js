@@ -1,3 +1,4 @@
+import { bowl } from './deposits.js';
 import { footprint } from './stock.js';
 import { N,R } from './wax.js';
 
@@ -45,9 +46,7 @@ function relief(x, d) {
 const profile = [
   [17,0],[19,.2],[19.4,.65],[19,1],[17,1.35],[19,1.6],
   [23,1.9],[28,2.8],[32,4.2],[35,5.8],[36.5,7.2],
-  [36.9,7.8],[36.8,8.22],[36.5,8.52],[36,8.55],[35.7,8.18],
-  [35.5,7.55],[33,5.85],[30,4.7],[26,3.7],[21,3.15],[17,3.1],
-  [15,3.4],[14,3.92],[14.1,4.5],[13.9,4.88],[13,5.25],[12.3,5.7],
+  [36.9,7.8],[36.8,8.22],[36.5,8.52],...bowl,[14.1,4.5],[13.9,4.88],[13,5.25],[12.3,5.7],
   [11.85,6.7],[11.85,12.1],[12.1,12.35],[12.5,12.55],[12.6,13.05],
   [12.45,13.5],[12,13.8],[10.7,13.8],[10.55,13.5],[10.55,5],[0,5]
 ];
@@ -61,6 +60,8 @@ const bands = profile.slice(1).map(([r1,y1],k) => {
   return { r,y,dr,dy, outer: max(r,r1), nr:dy/norm, up:-dr/norm };
 });
 
+// Depth of the visible metal, for compositing wax inside the holder.
+export const brassDepth=new Float32Array(76*28*12*12).fill(-Infinity);
 function brassPixel(plot, i, j, x, y) {
   if (abs(x) > 36.9) return;
   let front = -Infinity, band;
@@ -82,6 +83,7 @@ function brassPixel(plot, i, j, x, y) {
     }
   }
   if (!band) return;
+  brassDepth[j*76*12+i]=front;
   const r = Math.hypot(x,front);
   const u = x/r, v = front/r;
   const {nr,up} = band;
@@ -156,6 +158,12 @@ export function candle(state) {
   active=lit;
   const color=wax.stock.color, pixels=frame.data;
   pixels.fill(0);
+  // Keep the highest projected point in front of each wick. Sample the
+  // same rays as the body so partial rims and recessed pools line up.
+  for (const f of fires) {
+    f.rim ??= new Float32Array(body.width);
+    f.rim.fill(0);
+  }
   for(let i=0;i<rays.length;i++) {
     const {x,ray}=rays[i];
     if (!ray.length) continue;
@@ -174,6 +182,7 @@ export function candle(state) {
       }
       if(!sum) continue;
       const rim=top/sum-slope*z;
+      for (const f of fires) if(z>=f.z && rim>f.rim[i]) f.rim[i]=rim;
       const stop=max(0,Math.round((84-rim)*resolution));
       if(stop>=row) continue;
       let glint=0, light=0;
@@ -219,4 +228,16 @@ export function candle(state) {
   }
   paint.putImageData(frame,0,0);
   return body;
+}
+
+
+// In world space, clip away everything hidden by the near side of the cup.
+export function clipRim(ctx,f) {
+  ctx.beginPath();
+  ctx.moveTo(-100,0);
+  for(let i=0;i<f.rim.length;i++) ctx.lineTo((i+.5)/resolution-14,-f.rim[i]);
+  ctx.lineTo(100,0);
+  ctx.lineTo(100,-220);
+  ctx.lineTo(-100,-220);
+  ctx.clip();
 }

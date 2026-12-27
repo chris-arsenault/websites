@@ -19,6 +19,27 @@ function chemistry(f,rate,stock,library) {
   for(const key of fields) f[key] = f.a[key]+f.f*(f.b[key]-f.a[key]);
 }
 
+// Track the fibre's remaining length, including the portion buried in
+// wax. Only the exposed end chars. The burn-back law is empirical:
+// longer, hotter tips reach more oxygen and oxidise faster.
+function updateWick(f,config,dt) {
+  const w=f.wick;
+  if (dt && f.lit) {
+    const oxidation = .008*(f.heat/70)*(1.5/config.diameter)*f.air;
+    w.end-=dt*oxidation*Math.exp(clamp((w.length-12)/2.5,-4,3));
+  }
+  w.length=Math.max(0,w.end-f.y);
+  // A straight stem and a circular arc preserve the actual fibre length.
+  const bend=Math.min(8,w.length);
+  const angle=bend/w.radius;
+  w.stem=w.length-bend;
+  w.offset=w.radius*(1-Math.cos(angle));
+  w.rise=w.stem+w.radius*Math.sin(angle);
+  // Place the vapour source relative to the burning end of the wick.
+  f.source=f.y+w.rise-11;
+  if(w.length<1) f.lit=false;
+}
+
 export class Simulation {
   constructor(config) {
     this.config = config;
@@ -27,23 +48,29 @@ export class Simulation {
     this.library = [];
     this.time = this.elapsed = this.pending = 0;
     this.strokes = [];
-    this.fires = config.points.map(([x,z],id)=>({
-      id,x,z,y:this.wax.at(x,z),intake:this.wax.intake(x,z),lit:true,cool:0,
-      path:Array.from({length:72},()=>({x,z}))
-    }));
-    for (const fire of this.fires) this.flame(fire,1);
+    this.fires = config.points.map(([x,z],id)=>{
+      const y=this.wax.at(x,z);
+      const radius={flat:6.8,square:8,round:10}[config.braid];
+      const f={
+        id,x,z,y,intake:this.wax.intake(x,z),lit:true,cool:0,
+        wick:{end:y+12,radius},path:Array.from({length:72},()=>({x,z}))
+      };
+      updateWick(f,config,0);
+      this.flame(f,1);
+      return f;
+    });
     this.flow.sources(this.wax,this.fires,0);
   }
 
   get lit() { return this.fires.some(f=>f.lit); }
-  get canLight() { return this.fires.some(f=>!f.spent && f.y>=18); }
+  get canLight() { return this.fires.some(f=>!f.spent && f.y>=18 && f.wick.length>=1); }
   total(key) { return this.fires.reduce((sum,f)=>f.lit ? sum+f[key] : sum,0); }
 
   relight() {
     this.flow = new Flow();
     this.strokes.length=0;
     for (const f of this.fires) {
-      f.lit = !f.spent && f.y>=18;
+      f.lit = !f.spent && f.y>=18 && f.wick.length>=1;
       if (f.lit) {
         f.cool=0;
         this.flame(f,1);
@@ -54,7 +81,7 @@ export class Simulation {
 
   fuelSupply(f) {
     const {wax,config} = this;
-    const supply = feed(config,wax.stock,wax.wickTemperature(f));
+    const supply = feed(config,wax.stock,wax.wickTemperature(f),f.wick.length);
     chemistry(f,supply*f.entrainment,wax.stock,this.library);
   }
 
@@ -70,6 +97,8 @@ export class Simulation {
       return;
     }
     const hot = core[3], rich = core[4];
+    const tip=flow.sample(f.x+f.wick.offset,f.y+f.wick.rise,f.z);
+    f.air=clamp(1-tip[5]/.232,0,1);
     let deficit=0;
     for(const side of [-1,1]) deficit+=flow.sample(f.x+6*side,f.y+9,f.z)[5]/2;
     const entrainment = clamp(1-.42*deficit/.232-.55*rich+.025*hot/1200,.55,1.03);
@@ -81,10 +110,10 @@ export class Simulation {
     let x=f.x, z=f.z;
     const response = 1-Math.exp(-dt*36);
     for (let h=4; h<f.path.length; h++) {
-      const u = flow.sample(x,f.y+h,z);
+      const u = flow.sample(x,f.source+h,z);
       const axial = Math.max(130,f.a.rows[(h-4)*4].speed*1000+.35*u[1]);
       const adhere = clamp((h-4)/6,0,1);
-      x+=.32*Math.exp(-(h-4)/7)+adhere*clamp(u[0]/axial,-1.25,1.25);
+      x+=.080*f.wick.offset*Math.exp(-(h-4)/7)+adhere*clamp(u[0]/axial,-1.25,1.25);
       z+=adhere*clamp(u[2]/axial,-1,1);
       const sway=(h/42)**2*(.49*Math.sin(2.6*time)+.22*Math.sin(5.3*time));
       const p=f.path[h];
@@ -117,6 +146,7 @@ export class Simulation {
       // melt within one rendered frame. Re-evaluate supply on wax time.
       for(const f of this.fires) {
         f.y=this.wax.at(f.x,f.z);
+        updateWick(f,this.config,tick);
         if(f.lit) this.fuelSupply(f);
       }
     }

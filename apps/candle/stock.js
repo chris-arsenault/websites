@@ -47,12 +47,12 @@ export function footprint({shape,outline},x,z) {
 
 // Capillary supply scales with pore pressure, permeability, wick area
 // and inverse viscosity. A thermal limit bounds vaporisation at the tip.
-export function feed(config, wax, temperature) {
+export function feed(config, wax, temperature, length) {
   const bore = config.diameter/1.5;
   const braid = {flat:1, square:1.17, round:.92}[config.braid];
   const fibre = {cotton:1, linen:1.12, hemp:.88}[config.wick];
   const mu = wax.viscosity*Math.exp(2400*(1/(273+temperature)-1/(296+wax.melt)));
-  const capacity = 1.75e-6*bore*bore*braid*fibre*(wax.tension/.025)*(5/mu);
-  const energyLimit = 1.75e-6*bore*800e3/wax.vaporization;
+  const capacity = 1.75e-6*bore*bore*braid*fibre*(wax.tension/.025)*(5/mu)*(12/length);
+  const energyLimit = 1.75e-6*bore*800e3/wax.vaporization*(length/12);
   return 1/Math.sqrt(.35/capacity**2+.65/energyLimit**2);
 }

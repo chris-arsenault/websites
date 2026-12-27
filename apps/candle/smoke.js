@@ -20,9 +20,9 @@ function noise(n) {
 
 export function smoke(ctxScene, state, flow, clock) {
   const {lit,cool:cooling}=state;
-  const z0 = lit ? state.tip-2 : 12;
+  const z0 = lit ? state.tip-2 : 11;
   const tip = state.path[Math.round(state.tip)];
-  let x0 = lit ? tip.x-state.x : 4.2;
+  let x0 = lit ? tip.x-state.x : state.wick.offset;
   let depth = lit ? tip.z : state.z;
   // The peripheral plume rises more slowly than the hot core.
   const speed = lit ? 1000*.21*state.speed : 83;
@@ -31,7 +31,7 @@ export function smoke(ctxScene, state, flow, clock) {
   pixels.fill(0);
   for (let row=0; row<height; row++) {
     const z = (row+.5)/scale;
-    const air = flow.sample(state.x+x0,state.y+z0+z,depth);
+    const air = flow.sample(state.x+x0,state.source+z0+z,depth);
     const rise = Math.max(65,speed+air[1]);
     x0+=air[0]/(rise*scale);
     depth+=air[2]/(rise*scale);

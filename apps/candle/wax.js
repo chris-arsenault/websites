@@ -1,3 +1,4 @@
+import { Plate, Trail } from './deposits.js';
 import { footprint, stocks } from './stock.js';
 
 // A column contains 2 mm deep finite volumes of 1 mm² area. Store
@@ -21,7 +22,8 @@ export class Wax {
     this.liquid = new Float64Array(plane);
     this.columns = [];
     this.edge = [];
-    this.dish = this.burned = this.time = 0;
+    this.burned = this.time = 0;
+    this.plate = new Plate();
     this.trails = [];
     this.temperature = 20;
     this.heat.fill(20);
@@ -219,11 +221,15 @@ export class Wax {
           intake.push(j);
         }
       }
-      this.channel = { ...lip, intake, origin:this.surface[lip.i],
-        height:this.surface[lip.i],film:.42*s.viscosity/5,bead:0,volume:0,wet:1,dish:0 };
-      this.trails.push(this.channel);
+      let trail=this.trails.find(t=>t.i===lip.i);
+      if(!trail) {
+        trail=new Trail(lip);
+        this.trails.push(trail);
+      }
+      this.channel = {trail,intake};
     }
-    const run = this.channel;
+    const run = this.channel?.trail;
+    let inflow=0;
     if (run) {
       const viscosity = s.viscosity*.001*Math.exp(2400*(1/(273+this.temperature)-1/(296+s.melt)));
       // Gravity-driven laminar film. Contact angle hysteresis pins the
@@ -233,39 +239,16 @@ export class Wax {
       const sill = height[run.i]+pin*.37;
       const available = i=>Math.min(liquid[i],Math.max(0,this.surface[i]-sill));
       let supply = 0;
-      for (const i of run.intake) supply+=available(i);
+      for (const i of this.channel.intake) supply+=available(i);
       const fraction = supply>0 ? Math.min(1,rate*dt/supply) : 0;
-      for (const i of run.intake) liquid[i]-=fraction*available(i);
-      run.volume+=fraction*supply;
-      const head = 8*s.tension/.025;
-      run.height = Math.max(3.6,run.origin-Math.max(0,run.volume-head)/run.film);
-      const film = (run.origin-run.height)*run.film;
-      run.bead = Math.min(head,Math.max(0,run.volume-film));
-      if (run.height<=3.6) {
-        this.dish += run.volume-film-run.dish;
-        run.dish = run.volume-film;
-        run.bead = 0;
-      }
-      if (supply<=rate*dt || liquid[run.i]<=pin*.37) {
-        delete run.intake;
-        this.channel = null;
-      }
+      for (const i of this.channel.intake) liquid[i]-=fraction*available(i);
+      inflow=fraction*supply;
+      if (supply<=rate*dt || liquid[run.i]<=pin*.37) this.channel=null;
       this.updateSurface();
     }
-    for (const trail of this.trails) {
-      if (trail!==run) trail.wet *= Math.exp(-dt/12);
-      // The receding rim reclaims solidified wax on its way down.
-      const cut = Math.min(trail.origin-trail.height,Math.max(0,trail.origin-this.surface[trail.i]));
-      if ((trail!==this.channel || trail.height<trail.origin) && this.surface[trail.i]<trail.origin) {
-        const reclaimed = this.surface[trail.i]<=trail.height
-          ? trail.volume-trail.dish : cut*trail.film;
-        trail.volume -= reclaimed;
-        trail.origin -= cut;
-        liquid[trail.i] += reclaimed;
-      }
-      trail.onWall = trail.volume-trail.dish;
-    }
-    this.trails=this.trails.filter(t=>t===this.channel || t.volume>0);
+    if(!this.trails.length) return;
+    for(const trail of this.trails) trail.step(dt,this,trail===run ? inflow : 0);
+    this.plate.step(dt,s);
     this.updateSurface();
   }
 }

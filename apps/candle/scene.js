@@ -1,4 +1,4 @@
-import { candle, holder } from './materials.js';
+import { candle, holder, clipRim } from './materials.js';
 import { drawWax } from './liquid.js';
 import { smoke } from './smoke.js';
 import { flame } from './flame.js';
@@ -22,8 +22,8 @@ function halo(x,y,w,h,color) {
   ctx.restore();
 }
 
-function wick(diameter, ember) {
-  const color = ctx.createLinearGradient(0,0,0,-12);
+function wick(w,diameter,ember) {
+  const color = ctx.createLinearGradient(0,0,0,-w.rise);
   color.addColorStop(0,'#af5c26');
   color.addColorStop(.17,'#351509');
   color.addColorStop(.43,'#0b0504');
@@ -34,21 +34,22 @@ function wick(diameter, ember) {
     const x = (i-4)*.096*diameter;
     ctx.beginPath();
     ctx.moveTo(x,0);
-    ctx.bezierCurveTo(x-.32, -5, x+.65, -10.7, 4.2 + x*.51,-11.9 + x*.5);
+    ctx.lineTo(x,-w.stem);
+    ctx.arc(w.radius,-w.stem,w.radius-x,Math.PI,Math.PI+(w.length-w.stem)/w.radius);
     ctx.lineWidth = diameter*(.2 + .047*Math.sin(i*3.7));
     ctx.strokeStyle = color;
     ctx.stroke();
   }
   // Charred fibres and a few incandescent points at the tip.
   for (let i = 0; i < 42; i++) {
-    const x = 4.11 + .46*Math.sin(i*3.3) - i/21;
-    const y = -11.84 + .42*Math.sin(i*4.7) + (i/36)**2;
+    const x = w.offset + .46*Math.sin(i*3.3) - i/21;
+    const y = -w.rise + .42*Math.sin(i*4.7) + i/38;
     ctx.fillStyle = ember<.2?'#20100b':['#591c09','#ff9022','#25110d','#ab2410'][i%4];
     ctx.beginPath();
     ctx.arc(x,y,.07+.09*(i%3),0,Math.PI*2);
     ctx.fill();
   }
-  halo(4.2,-11.8,1.7,1.5,[255,65,0,.49*ember]);
+  halo(w.offset,-w.rise,1.7,1.5,[255,65,0,.49*ember]);
   halo(.05,0,1.35,.28,[105,37,8,.64]);
 }
 
@@ -111,7 +112,7 @@ export function draw(state,zoom) {
   const fires = [...state.fires].sort((a,b)=>a.z-b.z);
   for (const f of fires) {
     ctx.save();
-    ctx.translate(f.x,-f.y+.18*f.z);
+    ctx.translate(f.x,-f.source+.18*f.z);
     if(f.lit) {
       const strength=Math.min(1.25,f.heat/76);
       const mid=f.tip*.5;
@@ -123,7 +124,12 @@ export function draw(state,zoom) {
       halo(center,-mid,9,22,[255,179,30,.66*strength]);
       ctx.globalCompositeOperation='source-over';
     }
-    wick(state.config.diameter,Math.exp(-f.cool));
+    ctx.restore();
+    ctx.save();
+    clipRim(ctx,f);
+    ctx.translate(f.x,-f.y+.18*f.z);
+    if(f.wick.length>0) wick(f.wick,state.config.diameter,Math.exp(-f.cool));
+    ctx.translate(0,f.y-f.source);
     if(f.lit) {
       ctx.globalCompositeOperation='screen';
       ctx.drawImage(flame(f),-48,-64,96,60);
@@ -139,8 +145,9 @@ export function draw(state,zoom) {
   }
   for(const f of fires) {
     ctx.save();
-    ctx.translate(f.x,-f.y+.18*f.z);
-    if(!f.lit) halo(4.2,-11.8,1.5,1.1,[255,76,12,.85*Math.exp(-f.cool)]);
+    clipRim(ctx,f);
+    ctx.translate(f.x,-f.source+.18*f.z);
+    if(!f.lit) halo(f.wick.offset,-11,1.5,1.1,[255,76,12,.85*Math.exp(-f.cool)]);
     smoke(ctx,f,state.flow,state.time);
     ctx.restore();
   }

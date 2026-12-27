@@ -76,9 +76,9 @@ export class Flow {
       // Relax to the resolved inner chemistry only within each flame.
       // Outside the reaction sheet these quantities travel with the air.
       for (const f of fires) {
-        const h=y-f.y;
+        const h=y-f.source;
         if (!f.lit) {
-          if(f.cool<6 && Math.abs(h-12)<2 && (x-f.x-4)**2+(z-f.z)**2<12) {
+          if(f.cool<6 && Math.abs(h-11)<2 && (x-f.x-f.wick.offset)**2+(z-f.z)**2<12) {
             src[p+3]+=dt*2300*Math.exp(-f.cool/2);
             src[p+7]+=dt*65*Math.exp(-f.cool/1.38);
           }
