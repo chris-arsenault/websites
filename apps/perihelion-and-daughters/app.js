@@ -2,8 +2,8 @@ import { Moment, PLANETS, SIGNS, MONTHS, J2000, UT_MIN, UT_MAX, body, lon, gmst,
 import { TRADITIONS, RINGS, byId } from './traditions.js';
 import { findMoments, converge, lineOffsets, THEMES, FAMOUS, LIFE } from './moments.js';
 import { Scene, prepareSky, cellAt, GLYPH, SIGN_GLYPH, COLOR, ASPECT } from './scene.js';
-import { dossier, seancePrompt, readSeance, whole, mend, clock, nextExact } from './omens.js';
-import { readDate, readHour, Shuttle, cityFinder, fold } from './controls.js';
+import { lore, deeper, against, dossier, seancePrompt, readSeance, whole, mend, clock, nextExact } from './omens.js';
+import { readDate, readHour, Shuttle, cityFinder, fold, Calendar, jdnOf } from './controls.js';
 import { sigil, icon } from './sigils.js';
 import * as cellar from './cellar.js';
 import * as music from './music.js';
@@ -33,13 +33,16 @@ const shown = () => dateline(S.ut, away() ? '<button class="plain" data-act="now
 // ---------- the thirty-three ----------
 const opts = { nearLines: m => lineOffsets(m, m.place.lat, m.place.lon) };
 const read = (t, m) => { try { return t.read(m, opts); } catch (e) { console.error(t.id, e); return { head: 'Does not reach this date', facts: [] }; } };
-const facts = r => `<p class="head">${esc(r.head)}</p><dl class="facts">${r.facts.map(([k, v, w]) => `<div><dt>${esc(k)}</dt><dd><b>${esc(v)}</b>${w ? `<p>${esc(w)}</p>` : ''}</dd></div>`).join('')}</dl>`;
+const facts = r => `<p class="head">${esc(r.head)}</p>${books(r.facts)}`;
+const books = f => `<dl class="facts">${f.map(([k, v, w]) => `<div><dt>${esc(k)}</dt><dd>${!w && v.length > 60 ? `<p>${esc(v)}</p>` : `<b>${esc(v)}</b>`}${w ? `<p>${esc(w)}</p>` : ''}</dd></div>`).join('')}</dl>`;
+function fromBooks(id, now) { // the tradition's own words on this birth, and what the day shown does to it
+  const f = deeper(id, S.natal), a = against(id, S.natal, now); return `${f.length ? `<h3>What its books say of you</h3>${books(f)}` : ''}${a.length ? `<h3>What ${localDay(S.ut)} does to it</h3>${a.map(x => `<p>${esc(x)}${/[.!?]$/.test(x) ? '' : '.'}</p>`).join('')}` : ''}`; }
 const KINDS = [['stars', 'They watch the planets'], ['moon', 'They follow the Moon'], ['days', 'They count the days'], ['years', 'They count the years']];
 function thirtyPanel() {
   const t = byId[S.sel], now = current(); if (S.cellar) return cellarPage();
   if (t) { const birth = S.natal && S.which !== 'date';
     return `<button class="plain" data-act="list">All thirty-three</button><div class="plate">${sigil(t.id)}<div><h2>${esc(t.name)}</h2><p>${esc(t.place)}<br>${esc(t.era)}</p></div></div><p>${esc(t.about)}</p>${shown()}
-      ${S.natal ? `<div class="choice"><button data-act="birth" aria-pressed="${birth}">At your birth</button><button data-act="date" aria-pressed="${!birth}">On ${localDay(S.ut)}</button></div>` : ''}<div id="reading">${facts(read(t, birth ? S.natal : now))}</div>`; }
+      ${S.natal ? `<div class="choice"><button data-act="birth" aria-pressed="${birth}">At your birth</button><button data-act="date" aria-pressed="${!birth}">On ${localDay(S.ut)}</button></div>` : ''}<div id="reading">${facts(read(t, birth ? S.natal : now))}${birth ? fromBooks(t.id, now) : ''}</div>`; }
   return `<h2>Thirty-three astrologies</h2><p>Thirty are ancient or inherited. Three are new. Each lodger keeps one, and each sees a part of you. ${S.natal ? 'The first line is what it says of your birth. The line beneath is what it says of the day shown.' : 'Give your birth, and each will also say what it sees in you.'}</p>${S.natal ? '' : '<button class="seal" data-act="change">Give your birth</button>'}${shown()}
     ${KINDS.map(([k, n]) => `<h3>${n}</h3><ul class="list trads">${TRADITIONS.filter(t => t.kind === k).map(t => `<li><button data-trad="${t.id}">${sigil(t.id)}<b>${esc(t.name)}</b><span>${esc(read(t, S.natal ?? now).head)}</span>${S.natal ? `<i>${esc(read(t, now).head)}</i>` : ''}</button></li>`).join('')}</ul>`).join('')}
     <h3>They measure</h3><ul class="list trads">${cellar.LODGERS.map(x => { const r = cellarRead(x.id); return `<li><button data-cellar="${x.id}">${sigil(x.id)}<b>${x.name}</b><span>${r ? esc(r.head) : x.gives}</span><i>${r ? r.sub ?? x.gives : 'New, and kept in the cellar'}</i></button></li>`; }).join('')}</ul>`;
@@ -114,6 +117,7 @@ const welcome = () => `<div class="counter">${portrait()}<h2>Find your True Vibe
   <h3>What you will be told</h3><ul class="list says"><li>What your True Vibe is, and how far you have wandered from it.</li><li>Three things that will happen today, and at what hour.</li><li>The one act that puts you right.</li></ul>`;
 
 // ---------- the birth, kept under the shop sign on every page ----------
+const coarse = matchMedia('(pointer: coarse)').matches, CAL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3.5 5.5h17v15h-17zM3.5 10h17M8 3v4M16 3v4"/></svg>';
 let form = null; const day = ({ y, m, d }) => `${d} ${MONTHS[m - 1]} ${yearName(y)}`, hm = (h, mi) => `${h % 12 || 12}:${String(mi).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
 function drawBorn() {
   const el = $('#born'), b = S.birth; if (!S.entry) { form = null; S.mark = null; dirty = true; }
@@ -126,23 +130,28 @@ function drawBorn() {
 function mountBirth(el) {
   const b = S.birth, f = form = { sex: b?.sex ?? '' }; if (b) { const [y, m, d] = b.date.split('-').map(Number); f.date = { y, m, d }; if (b.time) { const [h, mi] = b.time.split(':').map(Number); f.hour = { h, mi }; } }
   el.innerHTML = `<div class="birth"><button class="shut" data-act="keep" aria-label="Close">×</button><h2>Your birth</h2>
-    <label for="b-date">Day</label><div><input id="b-date" class="line" placeholder="14 July 1988" autocomplete="off" spellcheck="false" value="${f.date ? day(f.date) : ''}"><p class="says" id="date-says" aria-live="polite"></p></div>
+    <label for="b-date">Day</label><div class="dated"><input id="b-date" class="line" placeholder="Choose a day" autocomplete="off" spellcheck="false" ${coarse ? 'inputmode="none"' : ''} aria-haspopup="dialog" aria-expanded="false" value="${f.date ? day(f.date) : ''}"><button type="button" id="b-open" aria-label="Open the calendar" tabindex="-1">${CAL}</button><div id="b-cal" hidden></div><p class="says" id="date-says" aria-live="polite"></p></div>
     <label for="b-time">Hour</label><div><input id="b-time" class="line" placeholder="3:30 pm" autocomplete="off" spellcheck="false" value="${f.hour ? hm(f.hour.h, f.hour.mi) : ''}"><p class="says" id="hour-says" aria-live="polite"></p></div>
     <span>Place</span><div id="b-city"></div>
     <span>Now in</span><div id="b-here"></div>
     <span>Nature</span><div class="choice" id="sex">${[['female', 'Yin', 'a woman'], ['male', 'Yang', 'a man'], ['', 'Unspoken', 'left open']].map(([v, n, s]) => `<button type="button" data-sex="${v}">${n}<small>${s}</small></button>`).join('')}</div>
     <div class="wide"><p class="error" id="birth-error" role="alert"></p><button type="button" class="seal" id="cast"></button>${NOTICE}</div></div>`;
-  const D = $('#b-date'), H = $('#b-time'), err = t => $('#birth-error').textContent = t, week = ({ y, m, d }) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()], range = x => x && !x.vague && x.y >= 1600 && x.y <= 2100;
+  const D = $('#b-date'), H = $('#b-time'), err = t => $('#birth-error').textContent = t, week = ({ y, m, d }) => ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][(jdnOf({ y, m, d }) + 1) % 7], range = x => x && !x.vague && x.y >= 1600 && x.y <= 2100;
   const sayDate = () => { const x = f.date, p = $('#date-says'); p.innerHTML = range(x) ? `${week(x)}, ${day(x)}${x.other ? `, or <button type="button" class="plain" id="other">${day(x.other)}</button>` : ''}` : ''; if (x?.other) $('#other').onclick = () => { f.date = { ...x.other, other: { y: x.y, m: x.m, d: x.d } }; sayDate(); }; };
   const sayHour = () => { const x = f.hour; $('#hour-says').innerHTML = !H.value.trim() ? 'Leave this empty if you do not know it.' : !x ? '' : x.ask ? 'Morning or evening? <button type="button" class="plain" data-half="0">AM</button> <button type="button" class="plain" data-half="12">PM</button>' : hm(x.h, x.mi).toLowerCase() === H.value.trim().toLowerCase() ? '' : hm(x.h, x.mi); };
-  D.oninput = () => { f.date = readDate(D.value); err(''); sayDate(); }; H.oninput = () => { f.hour = H.value.trim() ? readHour(H.value) : null; err(''); sayHour(); };
+  const now = new Moment(nowUt(), S.here), box = $('#b-cal'), cal = new Calendar(box, { min: 1600, max: 2100, label: 'The day you were born', onPick: x => { f.date = x; D.value = day(x); err(''); sayDate(); drop(false); D.focus({ preventScroll: true }); } });
+  const drop = open => { box.hidden = !open; D.setAttribute('aria-expanded', open); if (open) { cal.show(range(f.date) ? f.date : null, now); const r = box.getBoundingClientRect(); if (small() && r.bottom > innerHeight) box.scrollIntoView({ block: 'nearest' }); } };
+  D.onclick = () => { if (box.hidden) drop(true); }; $('#b-open').onclick = () => { drop(box.hidden); D.focus({ preventScroll: true }); };
+  D.onkeydown = e => { if (e.key === 'ArrowDown') { e.preventDefault(); if (box.hidden) drop(true); (box.querySelector('[tabindex="0"], [aria-pressed=true]') ?? box.querySelector('[data-y], [data-m]'))?.focus({ preventScroll: true }); } else if (e.key === 'Tab' || e.key === 'Enter') drop(false); };
+  el.firstChild.addEventListener('keyup', e => { if (e.key === 'Escape' && !box.hidden) { drop(false); D.focus({ preventScroll: true }); } }); el.firstChild.addEventListener('focusout', e => { if (e.relatedTarget && !e.relatedTarget.closest('.dated')) drop(false); }); el.firstChild.addEventListener('pointerdown', e => { if (!e.target.closest('.dated')) drop(false); });
+  D.oninput = () => { f.date = readDate(D.value); err(''); sayDate(); if (!box.hidden && range(f.date)) cal.show(f.date, now); }; H.oninput = () => { f.hour = H.value.trim() ? readHour(H.value) : null; err(''); sayHour(); };
   $('#hour-says').onclick = e => { const x = e.target.closest('[data-half]'); if (x) { f.hour = { h: f.hour.h % 12 + +x.dataset.half, mi: f.hour.mi }; H.value = hm(f.hour.h, f.hour.mi); err(''); sayHour(); f.city.input.focus(); } }; sayDate(); sayHour();
   const sex = () => el.querySelectorAll('[data-sex]').forEach(x => x.setAttribute('aria-pressed', x.dataset.sex === f.sex)); $('#sex').onclick = e => { const x = e.target.closest('[data-sex]'); if (x) { f.sex = x.dataset.sex; sex(); } }; sex();
   f.city = cityFinder($('#b-city'), cities, c => { err(''); S.mark = c; dirty = true; }, b?.place ?? null, 'New York');
   cityFinder($('#b-here'), cities, settleIn, S.here, 'The city you are in');
   el.onkeydown = e => { if (e.key !== 'Enter' || e.defaultPrevented || e.target.tagName !== 'INPUT') return; e.preventDefault(); if (e.target === D) H.focus(); else if (e.target === H && !f.hour?.ask) f.city.input.focus(); else if (e.target === f.city.input) $('#cast').click(); };
   $('#cast').onclick = () => { const stop = (t, x) => { err(t); x.focus(); }, c = f.city.value, z = n => String(n).padStart(2, '0');
-    if (!range(f.date)) return stop(!D.value.trim() ? 'Write the day you were born.' : f.date?.vague ? 'Write the day and month as well as the year.' : f.date ? 'The year must lie between 1600 and 2100.' : 'That day cannot be read. Write it like 14 July 1988.', D);
+    if (!range(f.date)) return stop(!D.value.trim() ? 'Choose the day you were born.' : f.date?.vague ? 'Choose the day and month as well as the year.' : f.date ? 'The year must lie between 1600 and 2100.' : 'That day cannot be read. Use the calendar.', D);
     if (H.value.trim() && !f.hour) return stop('That hour cannot be read. Write it like 3:30 pm, or leave it empty.', H); if (f.hour?.ask) return stop('Say whether that is morning or evening.', H);
     if (!c) return stop(f.city.input.value ? 'That city is not known here. Name a larger one near it.' : 'Name the city where you were born.', f.city.input);
     const made = { date: `${f.date.y}-${z(f.date.m)}-${z(f.date.d)}`, time: f.hour ? `${z(f.hour.h)}:${z(f.hour.mi)}` : '', sex: f.sex, place: { name: c.name, country: c.country, lat: c.lat, lon: c.lon, tz: c.tz } }; store.set(KEY, made); S.entry = false; cast(made); };
@@ -164,7 +173,7 @@ function seancePanel() {
   const b = S.birth, today = isToday(), day = localDay(seanceDay()), told = S.told?.key === toldKey() ? S.told.r : null;
   d0 = dossier(S.natal, seanceDay(), S.here, S.conv, today);
   const sky = dayOf(S.ut) !== dayOf(seanceDay()) && !S.travel, top = `${dateline(seanceDay(), `${today ? '' : '<button class="plain" data-act="day-now">Read today</button>'}${sky ? `<button class="plain" data-act="day-map">Read ${localDay(S.ut)}</button>` : ''}`)}`;
-  if (S.seance) return `${top}<div class="listen" role="status">${gauge(outOfTrue(d0), false, true)}<p class="lead">Mother is taking in all thirty-three. It takes about twenty seconds.</p><div class="hearing"><div id="ls-sigil">${sigil('babylon')}</div><div><h3 id="ls-name">Babylonian</h3><p id="ls-head"></p></div></div><button class="plain" data-act="hush">Stop</button></div>`;
+  if (S.seance) return `${top}<div class="listen" role="status">${gauge(outOfTrue(d0), false, true)}<p class="lead">Mother is taking in all thirty-three. It takes about half a minute.</p><div class="hearing"><div id="ls-sigil">${sigil('babylon')}</div><div><h3 id="ls-name">Babylonian</h3><p id="ls-head"></p></div></div><button class="plain" data-act="hush">Stop</button></div>`;
   const offer = told ? '' : `<div class="counter">${portrait()}<p>${today ? greeting(d0.hours.find(h => nowUt() >= h.from && nowUt() < h.to) ?? d0.hours.at(-1)) : 'Another day can be read as clearly as this one.'}</p></div>${gauge(outOfTrue(d0))}<button class="seal" data-act="open">Read my True Vibe${today ? ' today' : ''}</button>${NOTICE}<p class="error" role="alert" style="margin-top:12px">${esc(S.fault ?? '')}</p>`;
   return `${top}${told ? report(told) + gauge(outOfTrue(d0), true) : offer}
     <h3>${today ? 'The hours of today' : `The hours of ${day}`}</h3><p class="mute">Each hour belongs to a planet, counted from sunrise. The bright one is now.</p>${hoursWheel(d0)}
@@ -176,10 +185,10 @@ let sampler = null, hush = null;
 function voice() { return sampler ??= (async () => { for (let i = 0; i < 48 && !window.claude?.use; i++) await new Promise(r => setTimeout(r, 250)); const s = await window.claude?.use('sample'); if (!s) throw Object.assign(new Error('no voice'), { code: 'absent' }); return s; })().catch(e => { sampler = null; throw e; }); }
 const FAULT = { rate_limited: 'Too many have come at once. Come back within the hour.', refused: 'Mother would not read this one. Ask again.', absent: 'Mother cannot speak here. Your measurements are below.' };
 async function openSeance() {
-  const mine = S.natal, key = toldKey(), d = dossier(S.natal, seanceDay(), S.here, S.conv, isToday()), prompt = seancePrompt(d, S.natal, S.birth, cellar.testimony(S.natal, d.now, S.here, clock)), ctl = hush = new AbortController(), timer = setTimeout(() => ctl.abort(), 150000); let r = null;
+  const mine = S.natal, key = toldKey(), d = dossier(S.natal, seanceDay(), S.here, S.conv, isToday()), birth = S.birth, below = cellar.testimony(S.natal, d.now, S.here, clock), ctl = hush = new AbortController(), timer = setTimeout(() => ctl.abort(), 150000); let r = null;
   S.fault = null; S.seance ??= performance.now(); if (S.tab === 'seance') { closeSheet(); setLens('sky'); render(); toTop(); } let k = 0;
   const names = setInterval(() => { const t = TRADITIONS[k++ % 30], n = $('#ls-name'); if (n) { n.textContent = t.name; $('#ls-sigil').innerHTML = sigil(t.id); $('#ls-head').textContent = read(t, mine).head; } }, 1250);
-  try { const sample = await voice(); for (let go = 0; go < 2 && !whole(r); go++) { let text = ''; try { ({ text } = await sample(prompt, { signal: ctl.signal })); } catch (e) { if (r) break; if (go || ctl.signal.aborted || e.code in FAULT) throw e; } const x = readSeance(mend(text)); if (x && (!r || whole(x))) r = x; } if (!r) throw new Error('garbled'); }
+  try { const [sample] = await Promise.all([voice(), lore()]), prompt = seancePrompt(d, mine, birth, below); for (let go = 0; go < 2 && !whole(r); go++) { let text = ''; try { ({ text } = await sample(prompt, { signal: ctl.signal })); } catch (e) { if (r) break; if (go || ctl.signal.aborted || e.code in FAULT) throw e; } const x = readSeance(mend(text)); if (x && (!r || whole(x))) r = x; } if (!r) throw new Error('garbled'); }
   catch (e) { if (ctl.quiet) S.fault = null; else { console.warn('séance', e.code ?? e.name, e.message); S.fault = FAULT[e.code] ?? (ctl.signal.aborted ? 'The sight did not come. Ask again.' : 'The sight broke before it was whole. Ask again.'); } }
   clearInterval(names); clearTimeout(timer); if (hush === ctl) { S.seance = null; hush = null; } if (S.natal !== mine || hush) return; dirty = true; if (r) { S.told = { key, r }; store.set(TOLD, S.told); } if (S.tab === 'seance') { render(); if (r && small()) $('.report').scrollIntoView({ behavior: still ? 'auto' : 'smooth' }); else toTop(); }
 }
@@ -287,9 +296,10 @@ line.addEventListener('keydown', e => { const d = { ArrowRight: 30.4, ArrowLeft:
 $('#today').onclick = () => travel(nowUt());
 addEventListener('pointermove', e => { const m = $('.mother .pupils'); if (!m) return; const b = m.closest('svg').getBoundingClientRect(), x = e.clientX - b.left - b.width / 2, y = e.clientY - b.top - b.height / 2, r = Math.hypot(x, y) || 1, k = Math.min(4.5, r / 40); m.style.transform = `translate(${x / r * k}px,${y / r * k}px)`; });
 const shutJump = () => { $('#jump').hidden = true; $('#now-date').setAttribute('aria-expanded', false); }, leap = x => x && x.y >= -3113 && x.y <= 5000 ? x : null;
-$('#now-date').onclick = () => { if (!$('#jump').hidden) return shutJump(); $('#jump').hidden = false; $('#now-date').setAttribute('aria-expanded', true); $('#j-date').value = day(current()); $('#j-date').oninput(); $('#j-date').focus(); $('#j-date').select(); };
-$('#j-date').oninput = () => { const x = leap(readDate($('#j-date').value)); $('#j-says').textContent = x ? day(x) : 'Write a day, a month or a year, from 3114 BCE to 5000.'; };
-$('#jump-go').onclick = () => { const x = leap(readDate($('#j-date').value)); if (!x) return $('#j-date').focus(); const { y, m, d } = x, jul = toJdn(y, m, d, true) < 2299161, h = current().hour, n = toJdn(y, m, d, jul) - J2000 - .5 + h / 24; travel(n - zoneOffset(S.here.tz, n) / 24); shutJump(); $('#now-date').focus(); };
+const goTo = x => { const { y, m, d } = x, h = current().hour, n = jdnOf(x) - J2000 - .5 + h / 24; travel(n - zoneOffset(S.here.tz, n) / 24); shutJump(); $('#now-date').focus({ preventScroll: true }); }, jumpCal = new Calendar($('#j-cal'), { min: -3113, max: 5000, label: 'Go to a day', onPick: goTo });
+$('#now-date').onclick = () => { if (!$('#jump').hidden) return shutJump(); const c = current(), n = new Moment(nowUt(), S.here); $('#jump').hidden = false; $('#now-date').setAttribute('aria-expanded', true); $('#j-date').value = ''; $('#j-says').textContent = ''; jumpCal.show({ y: c.y, m: c.m, d: c.d }, { y: n.y, m: n.m, d: n.d }); $('#j-cal [tabindex="0"]')?.focus({ preventScroll: true }); };
+$('#j-date').oninput = () => { const x = leap(readDate($('#j-date').value)); $('#j-says').textContent = x ? day(x) : ''; if (x) jumpCal.show(x, jumpCal.today); };
+$('#jump-go').onclick = () => { const x = leap(readDate($('#j-date').value)); if (x) return goTo(x); $('#j-says').textContent = 'Write a day, a month or a year, from 3114 BCE to 5000.'; $('#j-date').focus(); };
 $('#jump').onkeydown = e => { if (e.key === 'Escape') { shutJump(); $('#now-date').focus(); } if (e.key === 'Enter' && e.target.id === 'j-date') $('#jump-go').click(); };
 document.addEventListener('pointerdown', e => { if (!$('#jump').hidden && !e.target.closest('#jump, #now-date')) shutJump(); }); document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
 
@@ -339,5 +349,6 @@ async function start() {
   shuttle = new Shuttle($('#shuttle'), run); scene = new Scene($('#scene'), prepareSky(sky), { onHover, onPick, onMove: () => { $('#tip').hidden = true; } }); scene.set({ ut: S.ut, spin: spinNow(), now: current(), here: S.here }); scene.warm = true;
   const saved = store.get(KEY); if (saved?.date && saved.place?.tz) cast(saved, false).catch(e => { console.error(e); forget(); }); else render();
   scene.lookAt(S.here.lat, S.here.lon, scene.fit(15)); Object.assign(scene.cam, scene.goal.to); scene.setLens('sky'); globalThis.heavens = { S, scene, travel, select, setLens, render }; requestAnimationFrame(frame); await reveal({ ...scene.cam }, scene.goal.to);
+  lore().then(() => { if (S.tab === 'thirty' && S.sel) render(true); }, e => console.error(e));
 }
 start().catch(e => { console.error(e); for (const l of document.querySelectorAll('.loading')) l.textContent = 'The sky did not load. Check your connection and reload the page.'; });

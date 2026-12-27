@@ -43,7 +43,7 @@
                 <button type="button" id="today" class="plain">Back to today</button>
             </div>
             <canvas id="line" tabindex="0" role="slider" aria-label="The line of years. Arrow keys move by a month, Page Up and Page Down by a year."></canvas>
-            <div id="jump" class="card" hidden><label for="j-date">Go to</label><input id="j-date" class="line" autocomplete="off" spellcheck="false"><p id="j-says" aria-live="polite"></p><button type="button" id="jump-go" class="seal">Go to this day</button></div>
+            <div id="jump" class="card" hidden><div id="j-cal"></div><div class="far"><label for="j-date">Or write a date</label><input id="j-date" class="line" placeholder="44 BCE" autocomplete="off" spellcheck="false"><button type="button" id="jump-go" class="plain">Go</button></div><p id="j-says" aria-live="polite"></p></div>
         </section>
 
         <aside aria-label="The shop">

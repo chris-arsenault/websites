@@ -1,5 +1,5 @@
 // What the visitor sets by hand: a date and an hour typed as anyone would write them, a shuttle and a city finder.
-import { mod, MONTHS } from './core.js';
+import { mod, MONTHS, toJdn } from './core.js';
 const monthFirst = () => new Intl.DateTimeFormat(navigator.language, { month: 'numeric', day: 'numeric' }).formatToParts(0).find(p => p.type !== 'literal').type === 'month';
 const daysIn = (y, m) => m === 2 ? (y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0 || y < 1583) ? 29 : 28) : [4, 6, 9, 11].includes(m) ? 30 : 31;
 export function readDate(text) { // 14 July 1988, July 14 1988, 1988-07-14, 7/14/1988, 44 BC. `other` is the second sense of 4/7/1988, `vague` means no day was given
@@ -16,6 +16,31 @@ export function readHour(text) { // 3:30 pm, 1530, noon. `ask` means it could be
   if (x[3]) return h >= 1 && h <= 12 ? { h: h % 12 + (x[3] === 'pm' ? 12 : 0), mi } : null; return h > 12 || h === 0 || x[1].length === 2 && x[1][0] === '0' ? { h, mi } : { h, mi, ask: true };
 }
 
+export const jdnOf = ({ y, m, d }) => { const j = toJdn(y, m, d, true); return j < 2299161 ? j : toJdn(y, m, d); }; // the old calendar until October 1582
+const firstDay = () => { try { const l = new Intl.Locale(navigator.language); return ((l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 7) % 7; } catch { return 0; } }, yearText = y => y > 0 ? String(y) : `${1 - y} BCE`;
+export class Calendar { // a month of days; the month and the year in its heading open their own lists
+  constructor(el, { min, max, label, onPick }) {
+    Object.assign(this, { el, min, max, onPick }); el.classList.add('cal'); el.setAttribute('role', 'group'); el.setAttribute('aria-label', label);
+    el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; const { step, see, y, m, d } = b.dataset;
+      if (step) this.step(+step); else if (see) { this.view = this.view === see ? 'days' : see; if (see === 'years') this.from = null; } else if (y) { this.y = +y; this.view = this.asked ? 'months' : 'days'; } else if (m) { this.m = +m; this.view = 'days'; this.asked = false; } else if (d) { this.at = { y: this.y, m: this.m, d: +d }; this.draw(); return this.onPick({ ...this.at }); }
+      this.draw(); this.el.querySelector(step ? `[data-step="${step}"]` : see ? `[data-see="${see}"]` : '.days [tabindex="0"], .months [aria-pressed=true], .months button')?.focus({ preventScroll: true }); });
+    el.addEventListener('keydown', e => { const d = +e.target.dataset?.d; if (!d) return; const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key], page = { PageUp: -1, PageDown: 1 }[e.key]; if (!by && !page) return; e.preventDefault(); let n = d;
+      if (page) this.step(page); else { n = d + by; const len = daysIn(this.y, this.m); if (n < 1) { if (!this.step(-1)) return; n += daysIn(this.y, this.m); } else if (n > len) { if (!this.step(1)) return; n -= len; } }
+      this.draw(); (this.el.querySelector(`[data-d="${Math.min(n, daysIn(this.y, this.m))}"]`) ?? this.el.querySelector('[data-d]')).focus({ preventScroll: true }); });
+  }
+  show(at, today) { this.at = at ?? null; this.today = today; const v = at ?? today; this.y = v.y; this.m = v.m; this.from = null; this.asked = !at; this.view = at ? 'days' : 'years'; this.draw(); } // with no day chosen it asks for the year first
+  step(n) { if (this.view === 'years') { this.from = Math.max(this.min, Math.min(this.max - 99, this.from + n * 100)); return true; } let m = this.m, y = this.y; if (this.view === 'months') y += n; else { m += n; if (m < 1) { m = 12; y--; } else if (m > 12) { m = 1; y++; } } if (y < this.min || y > this.max) return false; this.y = y; this.m = m; return true; }
+  draw() {
+    const { y, m, at, today, view } = this, same = (o, d) => o && o.y === y && o.m === m && o.d === d; let body;
+    if (view === 'years') { this.from ??= Math.max(this.min, Math.min(this.max - 99, this.asked ? today.y - 99 : y - 60)); body = `<div class="years">${Array.from({ length: 100 }, (_, i) => this.from + i).map(n => `<button type="button" data-y="${n}" aria-pressed="${n === y && !this.asked}">${yearText(n)}</button>`).join('')}</div>`; }
+    else if (view === 'months') body = `<div class="months">${MONTHS.map((n, i) => `<button type="button" data-m="${i + 1}" aria-pressed="${i + 1 === m && !this.asked}">${n}</button>`).join('')}</div>`;
+    else { const f = firstDay(), lead = mod(jdnOf({ y, m, d: 1 }) + 1 - f, 7), days = Array.from({ length: daysIn(y, m) }, (_, i) => i + 1).filter(d => !(y === 1582 && m === 10 && d > 4 && d < 15)), stop = days.find(d => same(at, d)) ?? days.find(d => same(today, d)) ?? 1;
+      body = `<div class="days">${Array.from({ length: 7 }, (_, i) => `<i>${['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'][(i + f) % 7]}</i>`).join('')}${days.map((d, i) => `<button type="button" data-d="${d}" ${i ? '' : `style="grid-column:${lead + 1}"`} tabindex="${d === stop ? 0 : -1}" aria-pressed="${!!same(at, d)}" ${same(today, d) ? 'class="today"' : ''} aria-label="${d} ${MONTHS[m - 1]} ${yearText(y)}">${d}</button>`).join('')}</div>`; }
+    const what = view === 'years' ? 'hundred years' : view === 'months' ? 'year' : 'month';
+    this.el.innerHTML = `<div class="top"><button type="button" data-step="-1" aria-label="Previous ${what}">‹</button><span>${view === 'years' ? `<b>${this.asked ? 'Year' : `${yearText(this.from)} to ${yearText(this.from + 99)}`}</b>` : `${view === 'months' && this.asked ? '' : `<button type="button" data-see="months" aria-expanded="${view === 'months'}">${MONTHS[m - 1]}</button>`}<button type="button" data-see="years" aria-expanded="false">${yearText(y)}</button>`}</span><button type="button" data-step="1" aria-label="Next ${what}">›</button></div>${body}`;
+    if (view === 'years') { const box = this.el.querySelector('.years'), on = box.querySelector('[aria-pressed=true]'); box.scrollTop = on ? on.offsetTop - box.clientHeight / 2 : this.asked ? box.scrollHeight * .52 : 0; }
+  }
+}
 export const RATES = [[0, 'Time stands'], [1 / 24, 'an hour'], [1, 'a day'], [10, 'ten days'], [60, 'two months'], [365.25, 'a year'], [3652.5, 'ten years']];
 export class Shuttle { // push away from centre to run time; let go and it holds its notch
   constructor(el, onChange) {
