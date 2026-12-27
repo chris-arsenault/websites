@@ -130,22 +130,41 @@ export function midiNotes({ r, q, inv }) {
   return pitches.map((p) => low + (p < bass ? mod(p - bass) : p - bass)).sort((a, b) => a - b);
 }
 export const chord = (k, r, q, beats = 4) => ({ k, r: mod(r), q, beats, inv: 0 });
-export function inKey(k) {
+function scaleChord(k, degree, size) {
   const s = scale(k);
+  const pitches = Array.from({ length: size }, (_, j) => {
+    const n = degree + 2 * j;
+    return s[n % 7] + 12 * Math.floor(n / 7) - s[degree];
+  });
+  const q = [...shapes].find(
+    ([, shape]) => shape.tones.length === size && shape.tones.every((t, j) => t.pitch === pitches[j]),
+  )?.[0];
+  return q === undefined ? null : chord(k, k + s[degree], q);
+}
+export function inKey(k) {
   return [3, 4, 5].flatMap((size) =>
-    s
-      .map((root, i) => {
-        const pitches = Array.from({ length: size }, (_, j) => {
-          const n = i + 2 * j;
-          return s[n % 7] + 12 * Math.floor(n / 7) - root;
-        });
-        const q = [...shapes].find(
-          ([, shape]) => shape.tones.length === size && shape.tones.every((t, j) => t.pitch === pitches[j]),
-        )?.[0];
-        return q === undefined ? null : chord(k, k + root, q);
-      })
+    scale(k)
+      .map((_, i) => scaleChord(k, i, size))
       .filter(Boolean),
   );
+}
+
+// Move through the local key. A borrowed root enters the scale at the
+// nearest degree in the direction of travel. The starting chord is exact.
+export function stepRoot(c, steps) {
+  if (!steps) return c;
+  const degrees = scale(c.k);
+  const pitch = mod(c.r - c.k);
+  const slot = degrees.filter((n) => n < pitch).length;
+  const skip = steps > 0 && degrees[slot] !== pitch ? 1 : 0;
+  const degree = (((slot + steps - skip) % 7) + 7) % 7;
+  const r = mod(c.k + degrees[degree]);
+  if (r === c.r) return c;
+  // Keep the extension and inversion. Preserve deliberate suspensions,
+  // alterations and other shapes that have no simple diatonic equivalent.
+  const size = ['', 'm', 'dim'].includes(c.q) ? 3 : ['maj7', 'm7', '7', 'm7♭5'].includes(c.q) ? 4 : 0;
+  const fit = size ? scaleChord(c.k, degree, size) : null;
+  return { ...c, r, q: fit?.q ?? c.q };
 }
 
 // Each row is an ordered set of familiar moves, expressed in scale degrees.
