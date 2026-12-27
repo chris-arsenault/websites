@@ -33,20 +33,8 @@ function surface(width, height, scale, top, shade) {
   return canvas;
 }
 
-// Small solidified rivulets on the cylindrical wall.
-function ridge(x, d, center, length, radius) {
-  if (abs(x - center) > 5 || d > length + 4) return 0;
-  const u = x - center - .19 * sin(.39 * d + center) - .15 * sin(.63 * d);
-  const tip = bell((d - length) / (radius * 1.64));
-  const width = radius * (.62 + tip * .38 + .95 * bell(d / 5));
-  const end = max(0, d - length);
-  return radius * (.55 + .61 * tip) * exp(-(u*u + end*end) / (width*width));
-}
-
 function relief(x, d) {
-  return ridge(x,d,-6.8,24,1.15) + ridge(x,d,-4.5,10,.83) +
-    ridge(x,d,2.8,5,1.35) + ridge(x,d,7.9,14,.96) +
-    .10 * sin(x * 2 + d * .6) * bell(d / 7) + .008 * sin(3*x + sin(d/3));
+  return .10 * sin(x * 2 + d * .6) * bell(d / 7) + .008 * sin(3*x + sin(d/3));
 }
 
 export function rimHeight(x) {
@@ -65,13 +53,8 @@ function waxPixel(thermal) {
     if (thermal && y > rim) {
       const back = edge + 1.42 + z/10 * (.55 * sin(x * .86) - .6 * cos(x * .39)) + .35 * sin(x * .54);
       if (y > back) return;
-      const pool = Math.hypot(x, y / slope);
-      const reflection = bell((x - .5) / 1.5) * bell((y + .53) / .95);
-      const line = bell((pool - 8.7) / .54);
-      const hollow = bell(pool / 5) + .41 * bell((y-2.1)/.6);
-      const light = 1 - .84 * hollow + .3 * line + .38 * bell((back-y)/.35);
-      plot(i,j, 180 + 81*light + 180*reflection, 64 + 122*light + 170*reflection,
-        29 + 46*light + 200*reflection + 73*line);
+      const rimLight = bell((back - y) / .38);
+      plot(i,j,241 + 28*rimLight,157 + 77*rimLight,52 + 108*rimLight);
       return;
     }
     const d = rim - y;

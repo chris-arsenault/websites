@@ -1,4 +1,5 @@
 import { candle, holder, melt, rimHeight } from './materials.js';
+import { drawWax } from './liquid.js';
 import { flame } from './flame.js';
 
 const canvas = document.querySelector('canvas');
@@ -88,7 +89,8 @@ export function draw(state,t,zoom,exposure) {
   ctx.setTransform(width/w,0,0,height/h,0,0);
   const base = Math.max(h*.72, Math.min(h*.786, h-94));
   const unit = Math.min(w/85, (base - Math.min(h*.24,Math.max(60,h*.125)))/120);
-  const pool = state.length + 18;
+  const rim = state.length + 18;
+  const pool = rim + state.wax.level;
   const magnification = 1 + zoom * (Math.min(h/68,w/30)/unit - 1);
   const focus = base - unit*(pool+18);
   ctx.translate(w/2, focus + zoom*(h*.47-focus));
@@ -107,7 +109,8 @@ export function draw(state,t,zoom,exposure) {
   ctx.globalCompositeOperation = 'screen';
   halo(0,-2, 1.05*distance, .205*distance,[255,124,32, .14*light*(97/distance)**1.4]);
   ctx.globalCompositeOperation = 'source-over';
-  solids(pool);
+  solids(rim);
+  drawWax(ctx, rim, state.wax, light);
   ctx.translate(0,-pool);
 
   if (light) {

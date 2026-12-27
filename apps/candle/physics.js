@@ -1,3 +1,5 @@
+import { excess, waxFlow } from './wax.js';
+
 // Hamins et al., Characterization of Candle Flames, Figs. 6–8 and 11.
 // https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=101159
 // Steady, self-trimming wick. The room is an open reservoir of still air.
@@ -8,9 +10,11 @@ const wax = {
 const air = { oxygen: .232, temperature: 293, density: 1.204 };
 const reference = { diameter: .021, rate: .000105 / 60, height: .042 };
 const area = Math.PI * (reference.diameter / 2) ** 2;
-const regression = reference.rate / (area * wax.density);
+// Burned fuel and molten overflow both leave the solid core.
+const regression = reference.rate * (1 + excess) / (area * wax.density);
 const initialLength = .060; // usable length above the socket
 export const duration = initialLength / regression;
+const flow = waxFlow(reference.rate * 1e9 / wax.density, regression * 1000, duration);
 
 // Complete oxidation of the surrogate alkane. Soot is an intermediate
 // within the luminous region, assumed fully oxidized at the exhaust.
@@ -44,6 +48,7 @@ export function burn(t, exposure = 0) {
   return {
     length: (duration - spent) * regression * 1000,
     consumed: spent * reference.rate,
+    wax: flow(spent),
     heat, radiation: heat * wax.radiativeFraction,
     oxygen: rate * oxygenRatio,
     co2: rate * c * 44.009 / molarMass,
