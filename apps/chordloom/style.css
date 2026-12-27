@@ -55,7 +55,8 @@ h2{font-size:18px;letter-spacing:-.55px;font-weight:600}
 .options b{font-weight:550}
 .options svg{color:var(--dim)}
 .options i{margin:0}
-#key>svg,#style>svg{color:var(--gold)}
+#key>svg,#style>svg,#pattern .patIcon svg{color:var(--gold)}
+#pattern .patIcon{display:flex;align-items:center}
 .symbol{display:inline-block;white-space:nowrap;letter-spacing:-.045em;font:550 27px/1.05 var(--display);font-variant-numeric:lining-nums}
 .symbol sup,.symbol sub{position:relative;font-weight:500;font-size:.58em;letter-spacing:-.035em;vertical-align:baseline;top:-.49em;margin-left:.035em}
 .symbol sup span{font-size:1.38em;position:relative;top:.35em}
@@ -412,7 +413,7 @@ h1 img{width:32px;height:32px}
 .returnNote{margin:12px 6px 3px}
 @media(max-width:1120px){
  .options .outline{padding:0 6px}
- .options button>svg{display:none}
+ .options button>svg,.options .patIcon{display:none}
  nav.row{gap:10px}
  #legend{font-size:0;gap:0}
  #grid[data-lens=guided] .tile small{max-width:115px;font-size:12px}
@@ -601,19 +602,47 @@ h1 img{width:32px;height:32px}
 .clip .meta .flag{top:calc(50% + 13px);right:2px;background:#25211e;border-radius:50%;padding:2px;z-index:1}
 .clip:has(.flag) .meta{opacity:1}
 .warning svg{margin-right:5px}
-/* The thin overview is a clickable voice trace. Chord names live on the lines. */
-.overview{height:50px}
+/* Centered, larger voice-leading overview strip and play pattern popup. */
+.overview{display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,auto) minmax(max-content,1fr);align-items:center;height:86px;padding:0 18px;gap:14px}
+#count{justify-self:start;font-size:13px}
+#map{justify-self:center;max-width:100%;flex:none;justify-content:safe center}
+.overviewActions{justify-self:end;gap:8px}
 .sequence{position:relative}
-.sequence .row{position:relative;height:35px}
-.sequence .trace{position:absolute;inset:0}
-#map .sequence button{height:100%;min-height:0;border:0;border-bottom:2px solid color-mix(in srgb,var(--tone) 60%,transparent);background:transparent;box-shadow:inset -1px 0 #16171b;border-radius:0}
+.sequence .row{position:relative;height:68px}
+.sequence .trace{position:absolute;inset:0;height:68px;stroke:#8b94aa;stroke-width:1.75}
+.trace circle{fill:#dde0ec;stroke:none}
+.trace path.old{stroke-dasharray:4 4;opacity:.72;stroke-width:1.45}
+.trace path.new{stroke:var(--gold);stroke-width:2.2}
+.trace circle.new{fill:var(--gold)}
+#map .sequence button{height:100%;min-height:0;border:0;border-bottom:3px solid color-mix(in srgb,var(--tone) 62%,transparent);background:transparent;box-shadow:inset -1px 0 #16171b;border-radius:0;font-size:12px}
 #map .sequence button:is(:hover,:focus-visible,.sounding,[aria-pressed=true]){background:color-mix(in srgb,var(--tone) 18%,transparent);border-bottom-color:var(--tone)}
-#map .sequence button[data-trial]{background:#2e231bda;border-bottom:2px dashed var(--gold)}
+#map .sequence button[data-trial]{background:#2e231bda;border-bottom:3px dashed var(--gold)}
 #map .sequence button.sounding{box-shadow:inset 0 0 0 1px var(--tone)}
+#popup:has(.patternPop){width:min(340px,calc(100vw - 20px));padding:14px}
+.patternPop small{margin:12px 4px 6px;font:550 11px var(--display);letter-spacing:.055em;text-transform:uppercase;color:var(--dim)}
+.patternPop small:first-child{margin-top:4px}
+.patternPop .sounds{background:#15161b;border-color:#ffffff17}
+.patternPop .sounds button{min-height:33px;font-size:13px;gap:5px;color:#cccdd6}
+.patternPop .sounds button svg{width:15px;height:15px}
+.patternPop .sounds button[aria-pressed=true]{background:#edc68924;color:var(--gold);box-shadow:inset 0 0 0 1px #edc68944}
+.patternPop .picker button{flex-direction:column;align-items:flex-start;gap:1px;padding:6px 9px;min-height:42px;line-height:1.2}
+.patternPop .picker button span{font-size:11px;color:var(--dim);font-weight:400}
+.patternPop .picker button[aria-pressed=true] span{color:#d8ba88}
+#canvas .stage{height:clamp(348px,calc(100svh - 398px),780px)}
+#canvas:has(.overview[hidden]) .stage{height:clamp(370px,calc(100svh - 295px),850px)}
+@media(max-width:1080px){
+ #canvas .stage{height:clamp(348px,calc(100svh - 446px),660px)}
+ #canvas:has(.overview[hidden]) .stage{height:clamp(365px,calc(100svh - 342px),740px)}
+}
+@media(max-width:840px){
+ .overview{grid-template-columns:minmax(0,1fr) minmax(0,auto) minmax(0,1fr);padding:0 10px;gap:8px}
+ #canvas .stage{height:clamp(350px,calc(100svh - 494px),680px)}
+}
 @media(max-width:680px){
  #track{max-height:286px}
- .overview{height:42px}
+ .overview{height:76px;padding:0 8px;gap:6px}
  .heading:has(#resume:not([hidden])) nav.row{gap:3px}
+ #canvas .stage:has(#track[hidden]){height:clamp(340px,calc(100svh - 500px),620px)}
 }
 
 /* The rim carries mood. The chord's own color still shows its harmonic role. */

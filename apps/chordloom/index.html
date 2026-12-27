@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Chordloom</title>
-  <meta name="description" content="Build chord progressions by ear with style-aware suggestions, sampled piano loops, MIDI export and feedback from Claude.">
+  <meta name="description" content="Build chord progressions by ear with style-aware suggestions, piano and guitar play patterns, MIDI export and feedback from Claude.">
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
@@ -37,6 +37,7 @@
       <div class="row options">
         <button class="outline" id="key"><small>Key</small><b></b><i data-icon="down"></i></button>
         <button class="outline" id="style" data-icon="style"><b></b><i data-icon="down"></i></button>
+        <button class="outline" id="pattern"><span class="patIcon"></span><b></b><i data-icon="down"></i></button>
         <button class="outline" id="return" data-icon="loop"><b></b><i data-icon="down"></i></button>
       </div>
       <div class="row history">
@@ -53,12 +54,15 @@
       </nav>
     </div>
     <section id="canvas" aria-label="Build a progression">
-      <div class="row overview">
-        <span id="count"></span><div class="row" id="map" aria-label="Jump to chord"></div>
-        <button id="jumpEnd" aria-label="Jump to the empty slot" data-icon="add" hidden></button>
-        <div id="compare" hidden>
-          <button id="original" data-icon="play">Original</button>
-          <button id="alternate" data-icon="play">Variation</button>
+      <div class="overview">
+        <span id="count"></span>
+        <div class="row" id="map" aria-label="Jump to chord"></div>
+        <div class="row overviewActions">
+          <button id="jumpEnd" aria-label="Jump to the empty slot" data-icon="add" hidden></button>
+          <div id="compare" hidden>
+            <button id="original" data-icon="play">Original</button>
+            <button id="alternate" data-icon="play">Variation</button>
+          </div>
         </div>
       </div>
       <div class="viewbar row">

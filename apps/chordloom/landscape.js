@@ -404,7 +404,8 @@ export function voiceTrace(list, widths, candidate, index, span) {
   const pitches = next.flatMap(midiNotes).concat(list.flatMap(midiNotes));
   const low = Math.min(...pitches) - 1,
     high = Math.max(...pitches) + 1;
-  const y = (p) => 4 + (37 * (high - p)) / (high - low);
+  const H = 68;
+  const y = (p) => 9 + ((H - 18) * (high - p)) / (high - low);
   function paths(seq, old) {
     let lines = '';
     const at = (i) => x[i + (old && i >= index && !span ? 1 : 0)];
@@ -444,18 +445,24 @@ export function voiceTrace(list, widths, candidate, index, span) {
             at(i) +
             '" cy="' +
             y(p) +
-            '" r="2.2" class="' +
+            '" r="' +
+            (candidate && i === index ? '3.8' : '3.3') +
+            '" class="' +
             (candidate && i === index ? 'new' : '') +
             '"/>';
     });
     return lines;
   }
   return (
-    '<svg aria-hidden="true" class="trace" preserveAspectRatio="none" viewBox="0 0 ' +
+    '<svg aria-hidden="true" class="trace" viewBox="0 0 ' +
     w +
-    ' 46" width="' +
+    ' ' +
+    H +
+    '" width="' +
     w +
-    '" height="46">' +
+    '" height="' +
+    H +
+    '">' +
     (candidate ? paths(list, true) : '') +
     paths(next, false) +
     '</svg>'

@@ -25,7 +25,18 @@ import {
   suggest,
 } from './harmony.js';
 import { icon, color, label, glyph, circle } from './graphics.js';
-import { play, stop, midi, setTempo, setVolume, pianoFeel } from './sound.js';
+import {
+  play,
+  stop,
+  midi,
+  setTempo,
+  setVolume,
+  instruments,
+  patterns,
+  patternForStyle,
+  patternFeel,
+  patternGroup,
+} from './sound.js';
 import { askClaude } from './coach.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -35,6 +46,8 @@ const initial = {
   list: [],
   key: 0,
   style: 'Neo soul',
+  pattern: 'Neo-soul',
+  instrument: 'piano',
   mood: 'Any mood',
   bars: 4,
   bpm: 96,
@@ -62,6 +75,8 @@ try {
   )
     savedWork = {
       ...saved,
+      pattern: Object.hasOwn(patterns, saved.pattern) ? saved.pattern : patternForStyle(saved.style),
+      instrument: Object.hasOwn(instruments, saved.instrument) ? saved.instrument : 'piano',
       mood: Object.hasOwn(moods, saved.mood) ? saved.mood : initial.mood,
       bars: lengths.includes(saved.bars) ? saved.bars : initial.bars,
     };
@@ -191,7 +206,14 @@ function historyStep(from, to) {
   closePopup();
   to.push(snapshot());
   const old = from.pop();
-  state = { ...old.state, bpm: state.bpm, meter: state.meter, loop: state.loop };
+  state = {
+    ...old.state,
+    bpm: state.bpm,
+    meter: state.meter,
+    loop: state.loop,
+    pattern: state.pattern,
+    instrument: state.instrument,
+  };
   point(old.cursor, old.extent, old.pendingKey);
   store();
   render();
@@ -209,11 +231,11 @@ function halt() {
 }
 function audioFailure() {
   halt();
-  notify('Piano unavailable. Check your output and connection.');
+  notify('Audio unavailable. Check your output and connection.');
 }
 function audition(c) {
   halt();
-  play([c], { preview: true }).catch(audioFailure);
+  play([c], { preview: true, instrument: state.instrument }).catch(audioFailure);
 }
 function proposed() {
   const list = state.list.slice();
@@ -276,7 +298,18 @@ function render() {
   $('#introMeter').ariaLabel = 'Time signature ' + state.meter + '/4';
   $('#loop').ariaPressed = state.loop;
   $('#style b').textContent = state.style;
-  $('#style').ariaLabel = state.style + ' · ' + pianoFeel(state.style);
+  $('#style').ariaLabel = 'Chord style · ' + state.style;
+  const soundIcon = state.instrument === 'piano' ? 'piano' : 'guitar';
+  $('#pattern .patIcon').innerHTML = icon(soundIcon);
+  $('#pattern b').textContent = state.pattern;
+  $('#pattern').ariaLabel =
+    'Play pattern · ' +
+    instruments[state.instrument].name +
+    ' · ' +
+    state.pattern +
+    ' (' +
+    patternFeel(state.pattern) +
+    ')';
   $('#return b').textContent = state.bars + (state.bars === 1 ? ' bar' : ' bars') + ' / line';
   $('#introKey b').textContent = $('#key b').textContent = keyName(key());
   $('#count').textContent =
@@ -326,22 +359,23 @@ function clip(c, i, part, warning) {
     <button class="resize" aria-label="Drag to change beats">${icon('grip')}</button></div>
     <button class="splice" aria-label="Insert before ${symbol(c)}">${icon('add')}</button></div>`;
 }
-function drawMap(trial = preview, scroll = false) {
-  const map = $('#map'),
-    at = branch(),
-    n = span();
+function drawMap(trial = preview, scroll = false, at = branch(), n = span(), showLabel = true) {
+  const map = $('#map');
+  const replaced = n ? state.list[at] : null;
   const seq = state.list.map((c, i) => ({ c, i }));
   if (trial) seq.splice(at, n, { c: trial, i: n ? at : null, trial: true });
   const widths = seq.map(({ c, trial }) =>
     Math.max(
-      30,
-      Math.min(88, 13 * c.beats),
-      trial ? 13 + symbol(c).length * 7 + (n ? symbol(destination()).length * 7 + 18 : 0) : 0,
+      58,
+      Math.min(136, 22 * c.beats),
+      trial && showLabel
+        ? 18 + symbol(c).length * 7.5 + (replaced ? symbol(replaced).length * 7.5 + 18 : 0)
+        : 0,
     ),
   );
   const row = seq
     .map(({ c, i, trial }, j) => {
-      const orig = trial && n ? '<s>' + symbol(destination()) + '</s>' : '';
+      const orig = trial && showLabel && replaced ? '<s>' + symbol(replaced) + '</s>' : '';
       const jump =
         i === null
           ? 'disabled'
@@ -359,7 +393,7 @@ function drawMap(trial = preview, scroll = false) {
         ';width:' +
         widths[j] +
         'px">' +
-        (trial ? orig + symbol(c) : '') +
+        (trial && showLabel ? orig + symbol(c) : '') +
         '</button>'
       );
     })
@@ -1039,7 +1073,14 @@ function renderFocus() {
       '>½×</button><button data-action="double">2×</button><button class="primary" data-action="range">Play selection</button>';
   } else if (!c) {
     hint.innerHTML = idleHint();
-    voice.innerHTML = icon('piano') + pianoFeel(state.style);
+    voice.innerHTML =
+      '<button data-action="pattern">' +
+      icon(state.instrument === 'piano' ? 'piano' : 'guitar') +
+      instruments[state.instrument].name +
+      ' · ' +
+      state.pattern +
+      icon('down') +
+      '</button>';
   } else {
     hint.innerHTML =
       '<strong class="symbol">' + label(c) + '</strong><span>' + notes(c).join(' · ') + '</span>';
@@ -1095,9 +1136,10 @@ function choose(c, side = 'solo', forcePreview = false) {
   if (!dock.matches && !forcePreview) inspectPreview();
   if (tab !== 'next') {
     const snippet = [origin(), preview, following()].filter(Boolean);
-    play(snippet, { preview: snippet.length === 1 ? true : Math.min(0.7, 60 / state.bpm) }).catch(
-      audioFailure,
-    );
+    play(snippet, {
+      preview: snippet.length === 1 ? true : Math.min(0.7, 60 / state.bpm),
+      instrument: state.instrument,
+    }).catch(audioFailure);
     return;
   }
   const pair = side === 'pair';
@@ -1106,6 +1148,7 @@ function choose(c, side = 'solo', forcePreview = false) {
   play(list, {
     preview: true,
     bpm: state.bpm,
+    instrument: state.instrument,
     tick: (i, p) => showNote(pair && i === 0 ? source : -1, p),
     done: halt,
   }).catch(audioFailure);
@@ -1261,6 +1304,9 @@ function execute(action, el) {
       break;
     case 'hearAll':
       transport(0, 0, true, true);
+      break;
+    case 'pattern':
+      openPatternPopup(el);
       break;
     case 'commit':
       commit();
@@ -1566,19 +1612,95 @@ $('#return').onclick = () =>
     (b) => change((s) => (s.bars = +b.dataset.value), cursor, extent, pendingKey),
   );
 $('#style').onclick = () =>
-  picker(
+  popup(
     $('#style'),
-    'Musical style',
-    Object.keys(styles),
-    state.style,
-    (x) => x,
-    (v) => {
+    'Chord style',
+    '<div class="picker">' +
+      switches(Object.keys(styles), state.style) +
+      '</div><p class="returnNote">Shapes chord suggestions only. Use Play pattern to change rhythm and instrument.</p>',
+    (b) => {
+      const v = b.dataset.value;
+      closePopup(true);
       if (v === state.style) return;
-      const restart = playing;
-      change((s) => (s.style = v), cursor, extent, pendingKey, preview);
-      if (restart) playPhrase();
+      state = { ...state, style: v };
+      store();
+      render();
     },
   );
+function samplePattern() {
+  if (playing) return playPhrase();
+  halt();
+  const sample = current() ?? state.list[0] ?? chord(state.key, state.key, state.key < 12 ? '' : 'm', state.meter);
+  play([{ ...sample, beats: state.meter }], {
+    bpm: state.bpm,
+    pattern: state.pattern,
+    instrument: state.instrument,
+    meter: state.meter,
+    loop: false,
+  }).catch(audioFailure);
+}
+function openPatternPopup(el) {
+  const keys = Object.keys(patterns).filter((k) => patternGroup(k) === 'keys');
+  const guitar = Object.keys(patterns).filter((k) => patternGroup(k) === 'guitar');
+  const patButton = (name) =>
+    '<button data-pattern="' +
+    name +
+    '" aria-pressed="' +
+    (name === state.pattern) +
+    '"><b>' +
+    name +
+    '</b><span>' +
+    patternFeel(name) +
+    '</span></button>';
+  const soundButtons = Object.entries(instruments)
+    .map(
+      ([id, info]) =>
+        '<button data-inst="' +
+        id +
+        '" aria-pressed="' +
+        (id === state.instrument) +
+        '">' +
+        icon(id === 'piano' ? 'piano' : 'guitar') +
+        info.name +
+        '</button>',
+    )
+    .join('');
+  popup(
+    el,
+    'Play pattern',
+    '<div class="patternPop"><small>Sound</small><div class="switches sounds" role="group" aria-label="Sound">' +
+      soundButtons +
+      '</div><small>Keys &amp; Comp</small><div class="picker">' +
+      keys.map(patButton).join('') +
+      '</div><small>Guitar &amp; Strum</small><div class="picker">' +
+      guitar.map(patButton).join('') +
+      '</div></div>',
+    (b) => {
+      if (b.hasAttribute('data-inst')) {
+        const inst = b.dataset.inst;
+        if (inst !== state.instrument) {
+          state = { ...state, instrument: inst };
+          store();
+        }
+      } else if (b.hasAttribute('data-pattern')) {
+        const pat = b.dataset.pattern;
+        const autoGuitar = patternGroup(pat) === 'guitar' && state.instrument === 'piano';
+        state = {
+          ...state,
+          pattern: pat,
+          instrument: autoGuitar ? 'acoustic' : state.instrument,
+        };
+        store();
+      } else return;
+      for (const btn of all('#popup [data-inst]')) btn.ariaPressed = btn.dataset.inst === state.instrument;
+      for (const btn of all('#popup [data-pattern]')) btn.ariaPressed = btn.dataset.pattern === state.pattern;
+      render();
+      if (anchor && !anchor.isConnected) anchor = $('#voice [data-action=pattern]') ?? $('#pattern');
+      samplePattern();
+    },
+  );
+}
+$('#pattern').onclick = () => openPatternPopup($('#pattern'));
 $('#meter').onclick = $('#introMeter').onclick = (event) =>
   picker(
     event.currentTarget,
@@ -1944,6 +2066,7 @@ $('#track').onpointerdown = (e) => {
         size = Math.max(0.5, original + Math.round(dx / unit));
         el.style.setProperty('--length', Math.min(12, size));
         el.querySelector('.duration').textContent = beats(size);
+        drawMap({ ...state.list[i], beats: size }, false, i, 1, false);
       },
       () => {
         if (size !== original) change((s) => (s.list[i].beats = size), i, i);
@@ -1979,6 +2102,7 @@ $('#track').onpointerdown = (e) => {
         const position = inv ? ord[inv] + ' inversion' : 'Root position';
         showInfo(listen, infoHeading(c, 'Bass ' + bassNotes[inv] + ' · ' + position), color(c));
         audition(c);
+        drawMap(c, false, i, 1, false);
         return;
       }
       const panel = $('#track'),
@@ -2051,7 +2175,9 @@ $('#volume').oninput = (e) => volume(+e.target.value);
 $('#mute').onclick = () => volume(+$('#volume').value ? 0 : lastVolume);
 $('#export').onclick = () => {
   const url = URL.createObjectURL(
-    new Blob([midi(state.list, state.bpm, state.meter, state.style)], { type: 'audio/midi' }),
+    new Blob([midi(state.list, state.bpm, state.meter, state.pattern, state.instrument)], {
+      type: 'audio/midi',
+    }),
   );
   const a = document.createElement('a');
   a.href = url;
@@ -2089,7 +2215,7 @@ $('#help').onclick = () =>
     'Playing Chordloom',
     `
   <p><b>Build by ear</b> · On a circle, the left half plays the chord alone. The right half plays the previous chord for one beat, then this chord. Switch halves to compare. Repeat the same half to lock it in. On a touchscreen, tap a circle to hear it and tap it again to lock it in. Use the two buttons above the map to compare. With a keyboard, use Enter or Shift + Enter. Hold and sweep sideways through the map to hear individual chords. Drag a previewed chord onto the left to lock it in.</p>
-  <p><b>Piano</b> · Style sets the accompaniment for playback and MIDI export. Change style during playback to hear the same chords with a different rhythm. The circles play plain chords for comparison. Changing the time signature sets new chords to one bar and keeps existing lengths.</p>
+  <p><b>Play pattern &amp; sound</b> · Style guides chord suggestions only. Use Play pattern to choose Piano, Acoustic guitar or Electric guitar and pick a rhythm, comp or strumming pattern. Change sound or pattern during playback to hear it live. The circles audition plain chords with your chosen instrument. Changing the time signature sets new chords to one bar and keeps existing lengths.</p>
   <p><b>Explore another route</b> · Click a chord to try replacements in its place. Select the empty + slot or press Escape to add at the end. A gold Draft marks the chord you’re trying and where it will go. Use Insert before or Insert after to open a gap. Compare Original and Variation to hear each phrase once. The main Play button loops the preview when looping is on. Escape cancels a preview.</p>
   <p><b>Chord color</b> · Select a chord and click its type to try major, minor, diminished or suspended sounds. The numbered buttons change the chord immediately. Click the active number again for the plain chord. Try 7 then 9 for a dominant ninth, or maj7 then 9 for a major ninth. Use add9 or add11 in the editor to add just that note. Undo steps back through what you heard.</p>
   <p><b>Arrange</b> · Drag a chord up or down to cycle through its inversions. You’ll hear each chord tone take a turn in the bass. On a touchscreen, tap the chord first. Start a drag sideways to move the chord. Drag the grip beside its beat count to change its length. Use its ••• menu or right-click to replace that chord, insert, split or duplicate. Click a chord number to play from there.</p>
