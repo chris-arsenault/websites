@@ -3,6 +3,7 @@
 const button=document.querySelector('#sound');
 let context, master, air, ember, wind, flame;
 let enabled=true, paused=false, previous, lastWind=0;
+let whispers, lastVoice=-1, wait=0, lastTime=0;
 
 function volume() {
   if(!master) return;
@@ -56,6 +57,10 @@ async function start() {
   filter.connect(wind);
   loop(fire,filter);
   volume();
+  load('audio/whispers.mp3').then(buffer=>{
+    whispers=buffer;
+    wait=7+Math.random()*12;
+  }).catch(error=>console.warn(error));
 }
 
 function unlock() {
@@ -115,7 +120,29 @@ function puff(f) {
   src.onended=()=>amp.disconnect();
 }
 
+// Seven isolated breaths. The direct sound and its quieter reflection
+// share the room's mute and pause envelope, independent of time lapse.
+function whisper(t) {
+  const index=(lastVoice+1+Math.floor(Math.random()*(lastVoice<0 ? 7 : 6)))%7;
+  lastVoice=index;
+  const side=(Math.random()<.5 ? -1 : 1)*(.25+.55*Math.random());
+  const rate=.78+.26*Math.random();
+  for(const echo of [false,true]) {
+    const voice=context.createBufferSource();
+    const pan=context.createStereoPanner();
+    const gain=channel(echo ? .055 : .21);
+    voice.buffer=whispers;
+    voice.playbackRate.value=rate*(echo ? .94 : 1);
+    pan.pan.value=echo ? -side : side;
+    voice.connect(pan).connect(gain);
+    voice.start(t+(echo ? .26 : 0),index*2.4,2.4);
+    voice.onended=()=>gain.disconnect();
+  }
+}
+
 export function sound(state,hold) {
+  const dt=Math.max(0,state.time-lastTime);
+  lastTime=state.time;
   if(paused!==hold) {
     paused=hold;
     volume();
@@ -132,6 +159,13 @@ export function sound(state,hold) {
     if(f.lit) power+=f.heat/70;
   }
   previous=state.fires.map(f=>f.lit);
+  if(power && whispers && enabled && !document.hidden && context.state==='running') {
+    wait-=dt;
+    if(wait<=0) {
+      whisper(t);
+      wait=36+Math.random()*68;
+    }
+  }
   air.gain.setTargetAtTime(power ? .18 : .09,t,1.2);
   ember.gain.setTargetAtTime(.085*Math.sqrt(power),t,.12);
 }

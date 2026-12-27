@@ -1,3 +1,4 @@
+import { curl } from './secrets.js';
 import { illuminate } from './optics.js';
 
 // Project two thin filaments of the aerosol onto the image. Each slice
@@ -10,6 +11,7 @@ const height = canvas.height = 108*scale;
 const ctx = canvas.getContext('2d');
 const frame = ctx.createImageData(width,height);
 
+const axis = new Float32Array(height);
 const strips = [new Float32Array(height*8),new Float32Array(height*8)];
 
 function noise(n) {
@@ -22,8 +24,9 @@ function noise(n) {
   return hash(i)+(hash(i+1)-hash(i))*f*f*(3-2*f);
 }
 
-export function smoke(ctxScene, state, flow, clock) {
+export function smoke(ctxScene, state, flow, clock, mark) {
   const {lit,cool:cooling}=state;
+  const folding=lit && mark.wick===state && mark.strength>0;
   const z0 = lit ? state.tip-2 : 11;
   const tip = state.path[Math.round(state.tip)];
   let x0 = lit ? tip.x-state.x : state.wick.dx;
@@ -61,7 +64,11 @@ export function smoke(ctxScene, state, flow, clock) {
         .6*noise((clock-age*.5)*3.4+side*82)+.35*noise(clock*2+21);
       const center = 48 + x0 + (1-Math.exp(-z/31))*(8.9*drift + side*3.6);
       const sigma = spread*(sheet ? 1.45 : .83);
-      const density = flux*illumination*(sheet ? .37 : .64)/sigma;
+      let density = flux*illumination*(sheet ? .37 : .64)/sigma;
+      if(folding && sheet===0) {
+        axis[row]=center-48;
+        density*=1-mark.fold*Math.exp(-(((z-18)/13)**4));
+      }
       if (illuminate) {
         const strip=strips[sheet], p=count*8;
         strip[p]=center-48-3*sigma;
@@ -92,5 +99,6 @@ export function smoke(ctxScene, state, flow, clock) {
     ctx.putImageData(frame,0,0);
     ctxScene.drawImage(canvas,-48,-origin-108,96,108);
   }
+  if(folding) curl(ctxScene,mark,axis,scale,origin);
   ctxScene.restore();
 }

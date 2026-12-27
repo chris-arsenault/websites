@@ -1,6 +1,7 @@
+import { reading, tableLayout, inscription } from './secrets.js';
 import { candle, holder, clipRim, resolution } from './materials.js';
 import { drawWax, behindHolder } from './liquid.js';
-import { smoke } from './smoke.js';
+import { smoke } from './smoke.js?v=2';
 import { illuminate } from './optics.js';
 import { flame } from './flame.js';
 
@@ -115,8 +116,11 @@ export function draw(state,zoom) {
   }
   ctx.imageSmoothingQuality = 'high';
   ctx.setTransform(width/w,0,0,height/h,0,0);
-  const base = Math.max(h*.72, Math.min(h*.786, h-94));
-  const unit = Math.min(w/85, (base - Math.min(h*.24,Math.max(60,h*.19)))/120);
+  const mark = reading(state);
+  const home = Math.max(h*.72, Math.min(h*.786, h-94));
+  const unit = Math.min(w/85, (home - Math.min(h*.24,Math.max(60,h*.19)))/120);
+  const layout = tableLayout(ctx,mark,w,h,home,unit);
+  const base = home-layout.lift*mark.pan;
   const pool = state.flow.origin;
   const magnification = 1 + zoom * (Math.min(h/88,w/38)/unit - 1);
   const focus = base - unit*(pool+24);
@@ -178,7 +182,8 @@ export function draw(state,zoom) {
     clipRim(ctx,f);
     ctx.translate(f.x,-f.source+.18*f.z);
     if(!f.lit) halo(f.wick.dx,-11+.18*f.wick.dz,1.5,1.1,[255,76,12,.85*Math.exp(-f.cool)]);
-    smoke(ctx,f,state.flow,state.time);
+    smoke(ctx,f,state.flow,state.time,mark);
     ctx.restore();
   }
+  inscription(ctx,mark,layout,unit);
 }

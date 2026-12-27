@@ -1,3 +1,4 @@
+import { chooseReading } from './secrets.js';
 import { defaults, footprint, stocks } from './stock.js';
 
 const $=selector=>document.querySelector(selector);
@@ -14,7 +15,7 @@ function placementError(config) {
   }
 }
 
-export function savedCandle() {
+function settings() {
   let config;
   try {
     config=JSON.parse(localStorage.getItem(storageKey));
@@ -33,6 +34,24 @@ export function savedCandle() {
   if(!Array.isArray(points) || !points.length || points.length>$('#count').length ||
      !points.every(p=>validPoint(p) && p.every(Number.isInteger)) ||
      !Array.isArray(outline) || !outline.every(validPoint) || placementError(config)) return defaults;
+  return config;
+}
+
+function save(config) {
+  try {
+    localStorage.setItem(storageKey,JSON.stringify(config));
+  } catch {
+    // The candle still works when storage is blocked or full.
+  }
+}
+
+export function savedCandle() {
+  const config={...settings()};
+  const [id]=chooseReading(config.reading);
+  if(id!==config.reading) {
+    config.reading=id;
+    save(config);
+  }
   return config;
 }
 
@@ -122,11 +141,8 @@ export function onCast(apply) {
       return;
     }
     dialog.close();
+    draft.reading=chooseReading()[0];
     apply(draft);
-    try {
-      localStorage.setItem(storageKey,JSON.stringify(draft));
-    } catch {
-      // Storage can be blocked or full. The new candle still works.
-    }
+    save(draft);
   };
 }
