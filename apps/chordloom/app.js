@@ -19,7 +19,7 @@ import {
   suggest,
 } from './harmony.js';
 import { icon, color, label, glyph, circle } from './graphics.js';
-import { play, stop, midi, setVolume } from './sound.js';
+import { play, stop, midi, setVolume, pianoFeel } from './sound.js';
 import { askClaude } from './coach.js';
 
 const $ = (selector) => document.querySelector(selector);
@@ -37,7 +37,7 @@ const initial = {
 };
 let state = initial,
   savedWork = null,
-  nextBeats = 4;
+  nextBeats = initial.meter;
 try {
   const saved = JSON.parse(localStorage.getItem(storage));
   // Earlier saves used bars. Keep their sounding length across meter changes.
@@ -89,7 +89,8 @@ let tab = 'next',
   limit = 48,
   candidates = [],
   preview = null,
-  previewSide = 'solo';
+  previewSide = 'solo',
+  previewFollowsMeter = false;
 let lastVolume = 72,
   playing = false,
   toast,
@@ -164,7 +165,7 @@ function point(i, j = null, k) {
   pendingKey = k ?? (i === state.list.length ? state.key : (state.list[i]?.k ?? state.key));
   preview = null;
 }
-function change(transform, i = cursor, j = extent, k) {
+function change(transform, i = cursor, j = extent, k, trial = null) {
   halt();
   closePopup();
   past.push(snapshot());
@@ -174,6 +175,7 @@ function change(transform, i = cursor, j = extent, k) {
   transform(state);
   const keepReplacement = replacing && i === cursor && j === extent && i < state.list.length;
   point(i, j, k);
+  preview = trial;
   replacing = keepReplacement;
   store();
   render();
@@ -242,6 +244,7 @@ function transport(from = 0, until = state.list.length, context = false, once = 
   if (context && preview) path.splice(branch(), span(), -1);
   play(list, {
     ...state,
+    offset: total(state.list.slice(0, from)),
     loop: !once && state.loop,
     done: halt,
     tick: (i, p) => showNote(path[i + from], p),
@@ -268,6 +271,7 @@ function render() {
   $('#meter').textContent = state.meter + '/4';
   $('#loop').ariaPressed = state.loop;
   $('#style b').textContent = state.style;
+  $('#style').ariaLabel = state.style + ' · ' + pianoFeel(state.style);
   $('#return b').textContent = state.bars + (state.bars === 1 ? ' bar' : ' bars') + ' / line';
   $('#key b').textContent = keyName(key());
   $('#count').textContent =
@@ -550,6 +554,7 @@ $('#resume').onclick = () => {
   if (!savedWork) return;
   halt();
   state = structuredClone(savedWork);
+  nextBeats = state.meter;
   past.length = future.length = 0;
   point(state.list.length);
   render();
@@ -827,7 +832,7 @@ function renderFocus() {
       '>½×</button><button data-action="double">2×</button><button class="primary" data-action="range">Play selection</button>';
   } else if (!c) {
     hint.innerHTML = idleHint();
-    voice.innerHTML = icon('piano') + 'Grand piano';
+    voice.innerHTML = icon('piano') + pianoFeel(state.style);
   } else {
     hint.innerHTML =
       '<strong class="symbol">' + label(c) + '</strong><span>' + notes(c).join(' · ') + '</span>';
@@ -864,6 +869,7 @@ function choose(c, side = 'solo', forcePreview = false) {
   if (!same(c, preview)) {
     const size =
       preview?.beats ?? destination()?.beats ?? (c.ending ? Math.min(nextBeats, phrase().left) : nextBeats);
+    if (!preview) previewFollowsMeter = !destination() && size === state.meter;
     preview = { ...chord(branchKey(), c.r, c.q, size), inv: c.inv };
   }
   previewSide = side;
@@ -919,7 +925,10 @@ function adjust(field, value) {
   if (preview) {
     halt();
     preview = { ...preview, [field]: value };
-    if (field === 'beats') renderGrid();
+    if (field === 'beats') {
+      previewFollowsMeter = false;
+      renderGrid();
+    }
     renderFocus();
     if (field !== 'beats') {
       layout();
@@ -1301,7 +1310,12 @@ $('#style').onclick = () =>
     Object.keys(styles),
     state.style,
     (x) => x,
-    (v) => change((s) => (s.style = v), cursor, extent, pendingKey),
+    (v) => {
+      if (v === state.style) return;
+      const restart = playing;
+      change((s) => (s.style = v), cursor, extent, pendingKey, preview);
+      if (restart) playPhrase();
+    },
   );
 $('#meter').onclick = () =>
   picker(
@@ -1311,9 +1325,12 @@ $('#meter').onclick = () =>
     state.meter,
     (n) => n + '/4',
     (v) => {
+      if (+v === state.meter) return;
       const restart = playing;
       halt();
       state.meter = +v;
+      nextBeats = state.meter;
+      if (preview && previewFollowsMeter) preview.beats = nextBeats;
       store();
       render();
       if (restart) playPhrase();
@@ -1657,7 +1674,7 @@ $('#volume').oninput = (e) => volume(+e.target.value);
 $('#mute').onclick = () => volume(+$('#volume').value ? 0 : lastVolume);
 $('#export').onclick = () => {
   const url = URL.createObjectURL(
-    new Blob([midi(state.list, state.bpm, state.meter)], { type: 'audio/midi' }),
+    new Blob([midi(state.list, state.bpm, state.meter, state.style)], { type: 'audio/midi' }),
   );
   const a = document.createElement('a');
   a.href = url;
@@ -1695,6 +1712,7 @@ $('#help').onclick = () =>
     'Playing Chordloom',
     `
   <p><b>Build by ear</b> · On a circle, the left half plays the chord alone. The right half plays the previous chord for one beat, then this chord. Switch halves to compare. Repeat the same half to lock it in. With a keyboard, use Enter or Shift + Enter. Hold and sweep through the map to hear individual chords. Drag a previewed chord onto the left to lock it in.</p>
+  <p><b>Piano</b> · Style sets the accompaniment for playback and MIDI export. Change style during playback to hear the same chords with a different rhythm. The circles play plain chords for comparison. Changing the time signature sets new chords to one bar and keeps existing lengths.</p>
   <p><b>Explore another route</b> · Click a chord in the phrase to try a different chord immediately after it. The rest stays in place. Click the last chord to extend the phrase. Compare Original and Variation to hear each phrase once. The main Play button loops the preview when looping is on. Escape cancels a preview.</p>
   <p><b>Arrange</b> · Drag a chord to move it or the grip beside its beat count to change its length. Use its ••• menu or right-click to replace that chord, insert, split or duplicate. Click a chord number to play from there.</p>
   <p><b>Shape a phrase</b> · Shift-click to select a range. Audition, duplicate, move, transpose or stretch the entire phrase. Halving requires whole beats. Escape returns to the end. Space controls playback. Drag the tempo up or down.</p>
