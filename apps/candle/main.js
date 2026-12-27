@@ -1,15 +1,14 @@
 import { sound, breeze } from './sound.js';
 import { Simulation } from './physics.js';
-import { defaults } from './stock.js';
 import { draw, ready, point } from './scene.js';
 import { gpuFlow } from './gpu.js';
-import { edit, onCast } from './editor.js';
+import { edit, onCast, savedCandle } from './editor.js';
 
 const $ = selector => document.querySelector(selector);
 const play = $('#play'), zoom = $('#zoom'), full = $('#full'), speed = $('#speed');
 const speeds = $('#speeds'), dialog = $('#model'), settings = $('#settings');
 const room = $('#room'), hint = $('#hint');
-let state = new Simulation(defaults), rate = 1, paused = false, closeUp = false, magnification = 0;
+let state = new Simulation(savedCandle()), rate = 1, paused = false, closeUp = false, magnification = 0;
 let last = 0, dirty = true, gpu = null, dragging;
 
 function toggle(button, active, label) {

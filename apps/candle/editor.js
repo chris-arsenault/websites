@@ -1,9 +1,40 @@
-import { footprint, stocks } from './stock.js';
+import { defaults, footprint, stocks } from './stock.js';
 
 const $=selector=>document.querySelector(selector);
 const dialog=$('#settings'), canvas=$('#plan'), ctx=canvas.getContext('2d');
 const options=['stock','shape','wick','braid','diameter'];
+const storageKey='candle:settings';
 let draft, move;
+
+function placementError(config) {
+  for(const [i,[x,z]] of config.points.entries()) {
+    const inside=[[0,0],[1,0],[-1,0],[0,1],[0,-1]].every(([a,b])=>footprint(config,x+a,z+b));
+    if(!inside) return 'Keep each wick inside the wax, clear of the edge.';
+    if(config.points.slice(0,i).some(([u,v])=>Math.hypot(x-u,z-v)<3)) return 'Move the wicks farther apart.';
+  }
+}
+
+export function savedCandle() {
+  let config;
+  try {
+    config=JSON.parse(localStorage.getItem(storageKey));
+  } catch {
+    return defaults;
+  }
+  if(!config) return defaults;
+  for(const key of options) {
+    const control=$('#'+key);
+    if(control.options) {
+      if(!Array.from(control.options).some(option=>option.value===config[key])) return defaults;
+    } else if(!Number.isFinite(config[key]) || config[key]<control.min || config[key]>control.max) return defaults;
+  }
+  const validPoint=p=>Array.isArray(p) && p.length===2 && p.every(n=>Number.isFinite(n) && Math.abs(n)<=12);
+  const {points,outline}=config;
+  if(!Array.isArray(points) || !points.length || points.length>$('#count').length ||
+     !points.every(p=>validPoint(p) && p.every(Number.isInteger)) ||
+     !Array.isArray(outline) || !outline.every(validPoint) || placementError(config)) return defaults;
+  return config;
+}
 
 function preview() {
   const draw=draft.shape==='draw';
@@ -84,16 +115,18 @@ canvas.onpointermove=e=>{
 export function onCast(apply) {
   $('#cast').onsubmit=e=>{
     e.preventDefault();
-    for(const [i,[x,z]] of draft.points.entries()) {
-      const inside=[[0,0],[1,0],[-1,0],[0,1],[0,-1]].every(([a,b])=>footprint(draft,x+a,z+b));
-      const spaced=draft.points.slice(0,i).every(([u,v])=>Math.hypot(x-u,z-v)>=3);
-      if(!inside || !spaced) {
-        $('#error').hidden=false;
-        $('#error').textContent=inside?'Move the wicks farther apart.':'Keep each wick inside the wax, clear of the edge.';
-        return;
-      }
+    const error=placementError(draft);
+    if(error) {
+      $('#error').hidden=false;
+      $('#error').textContent=error;
+      return;
     }
     dialog.close();
     apply(draft);
+    try {
+      localStorage.setItem(storageKey,JSON.stringify(draft));
+    } catch {
+      // Storage can be blocked or full. The new candle still works.
+    }
   };
 }
