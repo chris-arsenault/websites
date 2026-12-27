@@ -55,6 +55,7 @@
     <section id="canvas" aria-label="Build a progression">
       <div class="row overview">
         <span id="count"></span><div class="row" id="map" aria-label="Jump to chord"></div>
+        <button id="jumpEnd" aria-label="Jump to the empty slot" data-icon="add" hidden></button>
         <div id="compare" hidden>
           <button id="original" data-icon="play">Original</button>
           <button id="alternate" data-icon="play">Variation</button>
@@ -77,7 +78,7 @@
       <div class="stage">
         <div id="origin">
           <div id="intro">
-            <div class="seal"><img src="mark.svg" alt=""></div>
+            <button class="slot" id="appendSlot" aria-label="Add a chord at the end"></button>
             <h2>Choose your<br>first chord</h2>
             <p>Click to listen. Click again to lock it in.</p>
           </div>

@@ -113,7 +113,8 @@ const end = () => start() + length();
 // A gap inserts. A selection patches the clicked chord, even at either end.
 const branch = () => extent ?? cursor;
 const span = () => (gap() ? 0 : 1);
-const focusIndex = () => (gap() ? cursor - 1 : extent);
+const appending = () => gap() && cursor === state.list.length;
+const focusIndex = () => extent;
 const origin = () => state.list[branch() - 1];
 const destination = () => (span() ? state.list[branch()] : null);
 const phrase = () =>
@@ -286,13 +287,14 @@ function render() {
   drawLane();
   renderGrid();
   renderFocus();
-  reveal($('.clip.focus'));
+  reveal(activeSlot());
   drawBridge();
 }
 function reveal(el) {
   if (!el || !el.offsetWidth) return;
   const track = el.closest('.linePath,#map');
-  const row = el.closest('.scoreLine');
+  if (!track) return;
+  const row = el.closest('.scoreLine,.nextLine');
   if (row) {
     const panel = $('#track'),
       bounds = panel.getBoundingClientRect(),
@@ -347,7 +349,7 @@ function drawMap(trial = preview, scroll = false) {
         ' ' +
         extra +
         ' aria-pressed="' +
-        (i === focusIndex()) +
+        (i !== null && i === focusIndex()) +
         '" style="--tone:' +
         color(c) +
         ';width:' +
@@ -365,7 +367,9 @@ function drawMap(trial = preview, scroll = false) {
     row +
     '</div></div>';
   if (scroll) {
-    reveal(map.querySelector('[aria-pressed=true]'));
+    reveal(
+      appending() ? map.querySelector('[data-jump]:last-child') : map.querySelector('[aria-pressed=true]'),
+    );
     reveal(map.querySelector('[data-trial],[data-next]'));
   }
 }
@@ -402,11 +406,18 @@ function lineHtml(line, capacity) {
           beats(duration) +
           '</small></button>'
         );
-      return clip(
-        c,
-        index,
-        part,
-        warnings.some((w) => w.index === index),
+      const insert =
+        gap() && index === cursor
+          ? '<button class="slot" id="insertSlot" aria-pressed="true" aria-label="Insert chord here"></button>'
+          : '';
+      return (
+        insert +
+        clip(
+          c,
+          index,
+          part,
+          warnings.some((w) => w.index === index),
+        )
       );
     })
     .join('');
@@ -529,7 +540,7 @@ function choiceInfo(el, item) {
     .map((ch) => (ch === c ? '<b>' + symbol(ch) + '</b>' : symbol(ch)))
     .join(' → ');
   const group = item.ending ? 'Ending' : familiesOfMoves[item.group];
-  const title = [group, reason.hint].filter(Boolean).join(' · ');
+  const title = [same(c, preview) ? 'Draft' : group, reason.hint].filter(Boolean).join(' · ');
   const detail = lens !== 'guided' && tab === 'next' ? transition(from, c, to, old) : '';
   showInfo(
     el,
@@ -560,10 +571,12 @@ function lineInfo(row, compact) {
   );
 }
 // Only the part under the pointer owns the popover. Chords take priority over their line.
-const infoTarget = (node) => node?.closest?.('.tile,.listen,.tie,.lineHead,.scoreLine.complete');
+const infoTarget = (node) => node?.closest?.('.tile,.slot.draft,.listen,.tie,.lineHead,.scoreLine.complete');
 function inspect(el) {
   if (!el?.isConnected || dragged || sweep) return;
   if (el.matches('.tile')) choiceInfo(el, candidates[+el.dataset.n]);
+  else if (preview && (el.matches('.slot.draft') || el.querySelector('.patch')))
+    choiceInfo(el, candidates.find((c) => same(c, preview)) ?? preview);
   else if (el.matches('.listen,.tie')) chordInfo(el, +(el.dataset.tie ?? el.closest('.clip').dataset.i));
   else if (el.closest('.complete')) lineInfo(el.closest('.complete'), true);
 }
@@ -573,7 +586,7 @@ document.addEventListener('pointerover', (e) => {
   if (!el || el === infoTarget(e.relatedTarget)) return;
   hideReport();
   if (el.matches('.scoreLine') && e.target.closest('.clip')) return;
-  reportTimer = setTimeout(() => inspect(el), el.matches('.tile,.listen,.tie') ? 160 : 340);
+  reportTimer = setTimeout(() => inspect(el), el.matches('.tile,.slot,.listen,.tie') ? 160 : 340);
 });
 document.addEventListener('pointerout', (e) => {
   if (!dock.matches && infoTarget(e.target) !== infoTarget(e.relatedTarget)) hideReport();
@@ -598,9 +611,9 @@ document.addEventListener('keydown', hideReport);
 window.addEventListener('resize', hideReport);
 function drawBridge() {
   const bridge = $('#bridge'),
-    source = $('.clip.focus .listen');
+    source = gap() ? activeSlot() : $('.clip.focus .listen');
   bridge.innerHTML = '';
-  if (!source || $('#fork').hidden || innerWidth <= 680) return;
+  if (!state.list.length || !source || $('#fork').hidden || innerWidth <= 680) return;
   const box = $('#origin').getBoundingClientRect(),
     target = source.getBoundingClientRect();
   const x = target.right - box.left + 3,
@@ -608,7 +621,7 @@ function drawBridge() {
     w = box.width,
     h = box.height;
   if (y < 0 || y > h || x > w) return;
-  const bend = source.closest('.clip').nextElementSibling ? target.height / 2 + 18 : 0;
+  const bend = activeSlot().nextElementSibling ? target.height / 2 + 18 : 0;
   bridge.innerHTML =
     '<path d="M' +
     x +
@@ -644,6 +657,47 @@ $('#track').addEventListener(
   },
   true,
 );
+// Placeholders are view-only. They never enter the score, timing, or exports.
+const appendSlot = $('#appendSlot');
+const activeSlot = () => (gap() ? (appending() ? appendSlot : $('#insertSlot')) : $('.clip.focus'));
+function addAtEnd() {
+  select(state.list.length, null);
+  appendSlot.focus({ preventScroll: true });
+}
+appendSlot.onclick = $('#jumpEnd').onclick = addAtEnd;
+// Keep the end reachable when another line or a dense row scrolls it out of view.
+new IntersectionObserver(
+  ([entry]) => {
+    $('#jumpEnd').hidden = !state.list.length || entry.intersectionRatio >= 0.9;
+  },
+  { root: $('#track'), threshold: 0.9 },
+).observe(appendSlot);
+function renderDraft() {
+  const currentSlot = activeSlot();
+  for (const slot of all('.slot')) {
+    const active = slot === currentSlot;
+    const draft = active && preview;
+    slot.ariaPressed = active;
+    slot.classList.toggle('draft', !!draft);
+    slot.innerHTML = draft
+      ? draftSymbol(draft)
+      : icon('add') + '<span>' + (slot === appendSlot ? 'Next' : 'Insert') + '</span>';
+    slot.ariaLabel = draft
+      ? 'Clear draft ' + symbol(draft)
+      : slot === appendSlot
+        ? 'Add a chord at the end'
+        : 'Insert chord here';
+  }
+  const target = $('.clip.focus .listen');
+  if (target) {
+    target.querySelector('.patch')?.remove();
+    if (preview)
+      target.insertAdjacentHTML('beforeend', '<span class="patch">' + draftSymbol(preview) + '</span>');
+  }
+}
+function draftSymbol(c) {
+  return '<strong class="symbol">' + label(c) + '</strong><span class="draftTag">Draft</span>';
+}
 function drawLane() {
   const empty = !state.list.length;
   $('#intro').hidden = !empty;
@@ -653,7 +707,20 @@ function drawLane() {
   const capacity = state.meter * state.bars;
   score = splitLines(state.list, capacity);
   $('#lane').innerHTML = score.map((line) => lineHtml(line, capacity)).join('');
-  if (!empty) reveal($('.clip.focus'));
+  if (empty) $('#intro').prepend(appendSlot);
+  else {
+    const lane = $('#lane');
+    if (score.at(-1).used === capacity) {
+      lane.insertAdjacentHTML(
+        'beforeend',
+        '<div class="nextLine"><div class="lineHead"><b>Line ' +
+          String(score.length + 1).padStart(2, '0') +
+          '</b><span class="rule"></span></div><div class="linePath"></div></div>',
+      );
+    }
+    lane.lastElementChild.querySelector('.linePath').append(appendSlot);
+    if ($('#insertSlot')) $('#insertSlot').onclick = () => preview && $('#reset').click();
+  }
   const status = $('#context');
   status.innerHTML = '';
   if (!gap())
@@ -663,8 +730,6 @@ function drawLane() {
       button('repeat', 'duplicate', 'Duplicate') +
       button('range', 'loop', 'Play selection') +
       button('delete', 'trash', 'Delete selection');
-  if (!gap() || cursor < state.list.length)
-    status.innerHTML += button('append', 'add', 'Add at the end · Esc');
 }
 $('#map').onclick = (e) => {
   const b = e.target.closest('button');
@@ -746,7 +811,7 @@ function renderGrid() {
         (c, i) =>
           `<button class="tile" data-n="${i}" style="--tone:${color(c)};--rank:${i}" aria-label="${symbol(c)}, ${c.hint}">
       <span class="orb">${moodMark(c.mood)}${glyph(c)}<strong class="symbol">${label(c)}</strong><span class="degree">${roman(c)}</span></span>
-      <small>${c.hint}</small></button>`,
+      <span class="draftTag" aria-hidden="true">Draft</span><small>${c.hint}</small></button>`,
       )
       .join('') || '<p>No matching chords</p>';
   layout();
@@ -797,7 +862,7 @@ function layout() {
 function updateProgress(trial) {
   const { bar, offset, left, duration, home, phase } = phrase();
   const target = home ? symbol(home) : 'the start';
-  const complete = phase === 'return' && !trial && branch() === state.list.length;
+  const complete = phase === 'return' && !trial && appending();
   const label = phase === 'return' ? 'New line · opening ' + target : beats(left) + ' left in this line';
   $('#place').textContent = complete
     ? 'Line ' + score.length + ' complete · ' + score.at(-1).report.label
@@ -918,6 +983,7 @@ function renderFocus() {
   const c = current(),
     group = !preview && length() > 1;
   for (const el of all('.tile')) el.ariaPressed = !!same(candidates[+el.dataset.n], preview);
+  renderDraft();
   $('#compare').hidden = !preview || !state.list.length;
   if (!playing) drawMap(preview, true);
   light();
@@ -1036,8 +1102,8 @@ function commit() {
       s.list.splice(i, n, c);
       if (i === s.list.length - 1) s.key = c.k;
     },
-    i < state.list.length ? i : i + 1,
-    i < state.list.length ? i : null,
+    state.list.length + 1 - n,
+    null,
   );
   audition(c);
   const target = all('.clip .listen')[i];
@@ -1105,9 +1171,6 @@ function execute(action, el) {
       break;
     case 'replace':
       select(i, i, false);
-      break;
-    case 'append':
-      select(state.list.length, null);
       break;
     case 'left':
       move(i - 1);
@@ -1197,7 +1260,7 @@ $('#reset').onclick = () => {
 const grid = $('#grid');
 new ResizeObserver(layout).observe(grid);
 new ResizeObserver(() => {
-  reveal($('.clip.focus'));
+  reveal(activeSlot());
   reveal($('#map [aria-pressed=true]'));
   drawBridge();
 }).observe($('#track'));
@@ -1291,6 +1354,15 @@ function endSweep() {
   $('#origin').classList.remove('drop');
 }
 grid.onpointercancel = endSweep;
+// Pointer-up already handles the cloud. A synthesized touch click could land on
+// a different chord or the new slot after placement reflows the workspace.
+grid.addEventListener(
+  'touchstart',
+  (e) => {
+    if (tab === 'next' && e.target.closest('.tile') && e.cancelable) e.preventDefault();
+  },
+  { passive: false },
+);
 grid.onpointerup = (e) => {
   if (!sweep) return;
   const { index, moved, side } = sweep;
@@ -1663,7 +1735,7 @@ function editor(i, part) {
 
 let dragged = false;
 $('#track').onclick = (e) => {
-  if (dragged) return;
+  if (dragged || e.target.closest('.slot')) return;
   const badge = e.target.closest('[data-report]');
   if (badge) {
     if (dock.matches) return lineInfo(badge.closest('.scoreLine'), false);
@@ -1893,7 +1965,7 @@ $('#help').onclick = () =>
     `
   <p><b>Build by ear</b> · On a circle, the left half plays the chord alone. The right half plays the previous chord for one beat, then this chord. Switch halves to compare. Repeat the same half to lock it in. With a keyboard, use Enter or Shift + Enter. Hold and sweep through the map to hear individual chords. Drag a previewed chord onto the left to lock it in.</p>
   <p><b>Piano</b> · Style sets the accompaniment for playback and MIDI export. Change style during playback to hear the same chords with a different rhythm. The circles play plain chords for comparison. Changing the time signature sets new chords to one bar and keeps existing lengths.</p>
-  <p><b>Explore another route</b> · Click a chord to try replacements in its place. Use + at the end of the editing tools or Escape to return to adding chords. Use Insert before or Insert after to open a gap. Compare Original and Variation to hear each phrase once. The main Play button loops the preview when looping is on. Escape cancels a preview.</p>
+  <p><b>Explore another route</b> · Click a chord to try replacements in its place. Select the empty + slot or press Escape to add at the end. A gold Draft marks the chord you’re trying and where it will go. Use Insert before or Insert after to open a gap. Compare Original and Variation to hear each phrase once. The main Play button loops the preview when looping is on. Escape cancels a preview.</p>
   <p><b>Arrange</b> · Drag a chord up or down to cycle through its inversions. You’ll hear each chord tone take a turn in the bass. Start a drag sideways to move the chord. Drag the grip beside its beat count to change its length. Use its ••• menu or right-click to replace that chord, insert, split or duplicate. Click a chord number to play from there.</p>
   <p><b>Shape a phrase</b> · Shift-click to select a range. Audition, duplicate, move, transpose or stretch the entire phrase. Halving requires whole beats. Escape returns to the end. Space controls playback. Drag the tempo up or down.</p>
   <p><b>Shortcuts</b> · Arrow keys select chords. Shift extends the selection. Alt + arrows move it. Delete removes it. Ctrl or ⌘ with D duplicates, Z undoes, Shift + Z redoes. Press / to search.</p>
@@ -1979,6 +2051,7 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     const dir = e.key === 'ArrowLeft' ? -1 : 1;
     if (e.altKey && !gap()) return move(start() + dir);
+    if (!e.shiftKey && dir === 1 && branch() === state.list.length - 1) return addAtEnd();
     const i = Math.min(state.list.length - 1, Math.max(0, (extent ?? cursor) + dir));
     select(e.shiftKey && !gap() ? cursor : i, i, false);
     reveal(all('.clip')[i]);

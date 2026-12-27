@@ -129,9 +129,6 @@ nav.row{border:0;gap:16px;height:100%}
 .stage{display:grid;grid-template-columns:36% 64%;height:clamp(362px,calc(100svh - 365px),800px);position:relative;padding:8px 0 24px}
 #origin{position:relative;display:grid;align-items:center;min-width:0}
 #intro{padding-right:10%;text-align:center;position:relative;z-index:1}
-.seal{width:82px;height:82px;border:1px solid #ebc88b48;display:grid;place-items:center;border-radius:50%;margin:0 auto 20px;position:relative;background:radial-gradient(#b891591c,transparent)}
-.seal img{width:63%}
-.seal:after{content:"";position:absolute;inset:-8px;border:1px dashed #ebc88b40;border-radius:50%}
 #intro h2{font:430 clamp(32px,3.55vw,60px)/1.04 Serif,serif;letter-spacing:-.05em}
 #intro p{font-size:13px;color:#bcbcc7;max-width:85%;margin:18px auto 0;text-wrap:balance}
 #fork{position:absolute;left:36%;top:calc(50% - 8px);width:13px;height:13px;transform:translate(-50%,-50%);border:3px solid #161518;background:var(--gold);border-radius:50%;box-shadow:0 0 0 1px #eec99080,0 0 17px #efc38390;pointer-events:none;z-index:1}
@@ -234,7 +231,6 @@ nav.row{border:0;gap:16px;height:100%}
  #intro{padding:0 5px}
  #intro h2{font-size:clamp(19px,4.5vw,28px)}
  #intro p{display:none}
- .seal{width:43px;height:43px}
  .orb{gap:1px}
  .orb .symbol{font-size:calc(var(--d)*.31)}
  .orb .glyph{display:none}
@@ -284,7 +280,6 @@ nav.row{border:0;gap:16px;height:100%}
  .history:has(#resume:not([hidden])){margin:auto}
 }
 .cloud .tile:not(:hover) .orb{transition:transform .22s,box-shadow .22s}
-#intro .seal{margin-bottom:24px}
 .listen .symbol{max-width:100%}
 .listen:has(.symbol sub) .symbol{font-size:clamp(16px,1.65vw,28px)}
 .focus .listen:has(.symbol sub) .symbol{font-size:clamp(22px,2.3vw,38px)}
@@ -388,7 +383,6 @@ h1 img{width:32px;height:32px}
 .meta svg,.timing svg{width:14px}
 #context button{min-width:29px;padding:0 5px}
 #intro h2{font-size:clamp(26px,2.65vw,44px)}
-#intro .seal{width:61px;height:61px;margin-bottom:18px}
 #progress{width:36%;padding-right:4%;flex-shrink:0}
 #place{color:#ceccd1;font-size:12px}
 #measure{display:flex;gap:4px;margin:7px 0 3px;max-width:336px}
@@ -467,7 +461,6 @@ h1 img{width:32px;height:32px}
  #context{top:calc(50% + 77px)}
  #context button{min-width:22px;padding:0}
  #intro h2{font-size:clamp(17px,4vw,24px)}
- #intro .seal{width:38px;height:38px}
  .stage,#canvas:has(.overview[hidden]) .stage{padding:4px 0 8px;height:clamp(350px,calc(100svh - 476px),630px)}
  #canvas:has(.overview[hidden]) .stage{height:clamp(350px,calc(100svh - 407px),650px)}
 }
@@ -644,7 +637,6 @@ h1 img{width:32px;height:32px}
 .infoFoot{display:flex;align-items:center;flex-wrap:wrap;gap:5px 13px;justify-content:space-between;margin-top:11px;padding-top:9px;border-top:1px solid #ffffff14;font:500 12px var(--display);color:#bbbcc6}
 .infoFoot b{color:var(--tone);font-weight:600}
 .infoFoot .moodMark{width:15px;height:15px}
-#context [data-action=append]{border:1px dashed #cfb07b7a;color:var(--gold);border-radius:50%;min-height:29px;margin-left:7px}
 .listen{touch-action:none;-webkit-touch-callout:none}
 .clip.tuning .listen{cursor:ns-resize;box-shadow:0 0 0 4px #17181c,0 0 0 6px var(--tone)}
 /* Context editor */
@@ -679,4 +671,39 @@ h1 img{width:32px;height:32px}
  #report .infoHead strong{font-size:23px}
  #report .infoHead b{font-size:12px}
  #report .infoHead small{font-size:11px}
+}
+
+/* The insertion point is part of the path, even with an empty progression. */
+.slot,#jumpEnd{flex:none;position:relative;border-radius:50%;border:1px dashed #c5bfaf99;color:#d1cec8;background:#1d1f24;padding:0}
+.slot{--size:clamp(54px,4.7vw,68px);width:var(--size);height:var(--size);margin:0 10px;display:grid;place-content:center;justify-items:center;gap:0;font:550 11px var(--display)}
+.slot svg{width:20px;height:20px}
+.slot:hover,.slot[aria-pressed=true],#jumpEnd:hover{color:var(--gold);border-color:var(--gold);background:#31291e}
+.slot[aria-pressed=true]{box-shadow:0 0 0 4px #1b1b20,0 0 0 5px #edc68977,0 0 26px #edc68922}
+.slot:focus-visible{outline-offset:3px}
+.linePath>:not(:first-child).slot:before,.slot+.clip:before{content:'';position:absolute;width:19px;height:1px;top:50%;left:-20px;background:#756c60;z-index:-1}
+.slot+.clip:before{left:-11px}
+#intro .slot{margin:0 auto 20px;--size:72px}
+#intro .slot:not(.draft)>span{display:none}
+#intro .slot svg{width:28px;height:28px}
+.nextLine .linePath{padding:9px 0 12px}
+#jumpEnd{width:31px;height:31px;min-width:31px;min-height:31px}
+#jumpEnd svg{width:16px}
+.draftTag{display:block;position:absolute;bottom:-6px;left:50%;transform:translateX(-50%);background:#312718;color:#ffe1a8;border:1px solid #ffe1a8;box-shadow:0 2px 5px #0006;border-radius:5px;font:700 10px/15px var(--display);letter-spacing:.07em;text-transform:uppercase;padding:0 5px;pointer-events:none}
+.tile:not([aria-pressed=true]) .draftTag{display:none}
+.cloud .tile[aria-pressed=true] .orb,.slot.draft,.listen>.patch{background:linear-gradient(155deg,#ffe4b1,#ebbc76);color:#352411;border:1px solid #ffe3ac;box-shadow:0 0 0 3px #1b1b20,0 0 0 5px var(--gold),0 0 24px #edc68940}
+.cloud .tile[aria-pressed=true] .orb .symbol,.cloud .tile[aria-pressed=true] .orb .degree{color:#302014}
+.cloud .tile[aria-pressed=true] .orb:after{border-color:#fcdba8}
+.cloud .tile[aria-pressed=true][data-side] .orb:after{background:linear-gradient(to right,#8d520f35 50%,transparent 50%);box-shadow:inset 2px 0 #93632c}
+#grid[data-lens=guided] .tile[aria-pressed=true] small{top:calc(100% + 12px);color:#ffe1ad}
+#palette:not(.cloud) .tile[aria-pressed=true]{box-shadow:inset 3px 0 var(--gold);background:#edc68920}
+#palette:not(.cloud) .draftTag{left:auto;transform:none;right:5px;top:5px;bottom:auto}
+.listen>.patch{position:absolute;inset:-1px;max-width:none;border-radius:50%;display:grid;place-content:center;pointer-events:none}
+.listen>.patch .symbol,.slot.draft>.symbol{font:600 clamp(16px,1.6vw,23px) var(--display);color:#302014}
+.listen>.patch .symbol:has(sub),.slot.draft>.symbol:has(sub){font-size:15px}
+@media(max-width:930px){
+ .slot{--size:48px;margin:0 7px}
+ .slot svg{width:17px;height:17px}
+ #intro .slot{--size:54px;margin-bottom:14px}
+ .draftTag{font-size:9px;line-height:13px;padding:0 4px}
+ .listen>.patch .symbol:has(sub),.slot.draft>.symbol:has(sub){font-size:12px}
 }
