@@ -1,5 +1,5 @@
 import { sound, breeze } from './sound.js?v=2';
-import { Simulation } from './physics.js';
+import { Simulation, gasStep } from './physics.js?v=4';
 import { draw, ready, point } from './scene.js?v=3';
 import { gpuFlow } from './gpu.js';
 import { edit, onCast, savedCandle } from './editor.js?v=3';
@@ -10,6 +10,7 @@ const speeds = $('#speeds'), dialog = $('#model'), settings = $('#settings');
 const room = $('#room'), hint = $('#hint');
 let state = new Simulation(savedCandle()), rate = 1, paused = false, closeUp = false, magnification = 0;
 let last = 0, dirty = true, gpu = null, dragging;
+let pendingTicks = 0;
 
 function toggle(button, active, label) {
   button.classList.toggle('active', active);
@@ -21,6 +22,7 @@ function pause(value) {
   paused = value;
   toggle(play, paused || !state.lit, !state.lit ? state.canLight ? 'Relight' : 'Start again' : paused ? 'Resume' : 'Pause');
   dirty = true;
+  pendingTicks = 0;
   last = performance.now();
 }
 
@@ -136,17 +138,27 @@ async function render(now) {
   last=now;
   if (!paused && !settings.open && dt>0) {
     const current=state, lit=current.lit;
-    const step=current.step(dt,rate);
-    if(lit && !current.lit) {
+    // Keep gas transport and combustion on the same fixed clock. A
+    // missed frame must not backtrace air past the wick in one step.
+    pendingTicks+=dt/gasStep;
+    const ticks=Math.round(pendingTicks);
+    pendingTicks-=ticks;
+    // Below 30 fps, keep wax and smoke on time without building a
+    // backlog of pressure solves and GPU readbacks.
+    const steps=Math.min(2,ticks);
+    for(let i=0;i<steps && current===state && !paused && !settings.open;i++) {
+      const step=current.step(gasStep*ticks/steps,rate);
+      if(gpu) {
+        try { await gpu(current.flow,step); }
+        catch(error) { console.warn(error); gpu=null; current.flow.advance(step); }
+      } else current.flow.advance(step);
+      dirty=true;
+    }
+    if(current===state && lit && !current.lit) {
       pause(false);
       hint.hidden=false;
       hint.querySelector('span').textContent=current.canLight?'Press play to relight':'Press play to start again';
     }
-    if(gpu) {
-      try { await gpu(current.flow,step); }
-      catch(error) { console.warn(error); gpu=null; current.flow.advance(step); }
-    } else current.flow.advance(step);
-    dirty=true;
   }
   sound(state,paused || settings.open);
   const target=Number(closeUp);

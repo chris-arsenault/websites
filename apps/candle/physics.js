@@ -6,6 +6,7 @@ import { centre, floor, size } from './deposits.js';
 
 const clamp = (x,low,high)=>Math.max(low,Math.min(x,high));
 const reference = 1.75e-6;
+export const gasStep = 1/60;
 const fields = ['rate','feedback','heat','oxygen','co2','water','smoke','unburned','tip','speed','transit'];
 
 // The flame crosses many gas cells before the melt front moves a single
@@ -18,6 +19,15 @@ function chemistry(f,rate,stock,library) {
   f.b = solution(i+1);
   f.f = index-i;
   for(const key of fields) f[key] = f.a[key]+f.f*(f.b[key]-f.a[key]);
+}
+
+// Approximate the wax-filled core as a cylinder, with a radial
+// conduction distance of half its radius (C/G = rho cp R² / 4k).
+function heatWick(f,config,dt,wax) {
+  const {density,cp,k}=wax.stock;
+  const thermalTime=density*cp*(config.diameter*.0005)**2/(4*k);
+  const transfer=-Math.expm1(-dt/thermalTime);
+  f.wick.temperature+=transfer*(wax.wickTemperature(f)-f.wick.temperature);
 }
 
 // Track the fibre's remaining length, including the portion buried in
@@ -102,7 +112,7 @@ export class Simulation {
       const rings=this.wax.intake(x,z);
       const f={
         id,x,z,y,rings,contact:rings.slice(0,2).flat(),lit:true,cool:0,
-        wick:{end:y+12,radius,azimuth:Math.PI/4},path:Array.from({length:72},()=>({x,z}))
+        wick:{end:y+12,radius,temperature:20,azimuth:Math.PI/4},path:Array.from({length:72},()=>({x,z}))
       };
       updateWick(f,config,0,this.wax);
       this.flame(f,1);
@@ -130,7 +140,7 @@ export class Simulation {
 
   fuelSupply(f) {
     const {wax,config} = this;
-    const supply = feed(config,wax.stock,wax.wickTemperature(f),f.wick.length);
+    const supply = feed(config,wax.stock,f.wick.temperature,f.wick.length);
     chemistry(f,supply*f.entrainment,wax.stock,this.library);
   }
 
@@ -152,7 +162,11 @@ export class Simulation {
     for(const side of [-1,1]) deficit+=flow.sample(f.x+6*side,f.y+9,f.z)[5]/2;
     const entrainment = clamp(1-.42*deficit/.232-.55*rich+.025*hot/1200,.55,1.03);
     const flicker = 1+.012*Math.sin(2.1*time)+.008*Math.sin(4.81*time)+.004*Math.sin(11.2*time);
-    f.entrainment = entrainment*flicker;
+    // The gas already in the reaction zone is replaced over the
+    // transit time computed by the plume solver.
+    const incoming=entrainment*flicker;
+    if(f.transit) f.entrainment+=(incoming-f.entrainment)*-Math.expm1(-dt/f.transit);
+    else f.entrainment=incoming;
     this.fuelSupply(f);
     // Follow the moving stream tube out from the curved wick. The axial
     // speed includes the inner buoyant jet and the outer vertical flow.
@@ -176,7 +190,7 @@ export class Simulation {
   }
 
   step(seconds,rate) {
-    const dt = Math.min(seconds,.025);
+    const dt = Math.min(seconds,gasStep);
     this.time+=seconds;
     for(const stroke of this.strokes) this.flow.gust(...stroke);
     this.strokes.length=0;
@@ -186,10 +200,16 @@ export class Simulation {
     }
     // Time lapse applies to the burn and thermal mass. Keep gestures and
     // short-lived smoke on the wall clock at every playback speed.
-    this.pending+=seconds*(this.lit ? rate : 1);
-    while(this.pending>=.08) {
-      const tick=Math.min(.75,this.pending);
-      this.pending-=tick;
+    let remaining=seconds*(this.lit ? rate : 1);
+    while(remaining>0) {
+      // The wick exchanges heat even between bulk wax updates.
+      const delta=Math.min(.75-this.pending,remaining);
+      for(const f of this.fires) heatWick(f,this.config,delta,this.wax);
+      remaining-=delta;
+      this.pending+=delta;
+      if(this.pending<.08) break;
+      const tick=this.pending;
+      this.pending=0;
       if(this.lit) this.elapsed+=tick;
       this.wax.step(tick,this.fires);
       // At high playback speeds the wick can heat up and start drawing
