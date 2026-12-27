@@ -15,13 +15,14 @@ function position(x, height, z) {
 
 // Accumulate the wax in a height field. Surface normals from adjacent
 // samples let the solidifying film merge into the shading of the wall.
-const scale = 7;
+const scale = 12;
 const layer = document.createElement('canvas');
 const width = layer.width = 36*scale;
 const height = layer.height = 84*scale;
 const paint = layer.getContext('2d');
 const image = paint.createImageData(width,height);
 const relief = new Float32Array(width*height);
+const coverage = new Float32Array(width*height);
 const wetness = new Float32Array(width*height);
 
 function rivulet(trail) {
@@ -30,7 +31,7 @@ function rivulet(trail) {
   // Each row has its own liquid fraction, width and surface relief.
   const start=max(1,Math.floor((84-vol.findLastIndex(v=>v>0)-1+.18*z)*scale));
   for(let j=start;j<height-1;j++) {
-    const y=j/scale-84;
+    const y=(j+.5)/scale-84;
     const h=-y+(position(x,-y,z)[1]-y);
     if(h<3 || h>=vol.length-1) continue;
     const k=Math.floor(h), t=h-k;
@@ -46,28 +47,29 @@ function rivulet(trail) {
     const center=u+side*radius*.5;
     const row=Math.floor((21+y)*res);
     const w=radius*(1-.5*side*side);
-    const left=max(0,Math.ceil((center-w+18)*scale));
-    const right=min(width-1,(center+w+18)*scale);
-    for(let i=left;i<=right;i++) {
-      const dx=(i/scale-18-center)/w;
+    const left=max(0,(center-w+18)*scale);
+    const right=min(width,(center+w+18)*scale);
+    for(let i=Math.floor(left);i<right;i++) {
+      // Sample at the midpoint of the covered part of this pixel.
+      const a=max(i,left), b=min(i+1,right);
+      const dx=((a+b)*.5/scale-18-center)/w;
       const value=radius*sqrt(max(0,1-dx*dx));
       // The same camera ray may hit a nearer deposit in the dish.
-      const col=Math.floor((i/scale+20)*res);
+      const col=Math.floor(((i+.5)/scale+20)*res);
       if(row>=0 && dishDepth[row*dish.width+col]>depth+value) continue;
       const p=j*width+i;
       if(value>relief[p]) {
         relief[p]=value;
+        coverage[p]=b-a;
         wetness[p]=wet;
       }
     }
   }
 }
 
-function trails(ctx,top,wax) {
+function projectTrails(top,wax) {
   const {trails:runs,stock:{color:tint}}=wax;
-  if (!runs.length) return;
   relief.fill(0);
-  wetness.fill(0);
   for (const run of runs) if (run.z>=0) rivulet(run);
   const pixels = image.data;
   pixels.fill(0);
@@ -89,10 +91,9 @@ function trails(ctx,top,wax) {
     pixels[p] = base + 130*transmission;
     pixels[p+1] = tint[1]*(base*.81 + 86*transmission);
     pixels[p+2] = tint[2]*(base*.57 + 40*transmission) + .45*spec;
-    pixels[p+3] = 255*min(1,h*7)*min(1,.78+.18*wet+.22*socket+.36*Math.abs(shade));
+    pixels[p+3] = 255*coverage[k]*min(1,h*7)*min(1,.78+.18*wet+.22*socket+.36*Math.abs(shade));
   }
   paint.putImageData(image,0,0);
-  ctx.drawImage(layer,-18,-84,36,84);
 }
 
 // Project the changing film from the back of the dish to the front.
@@ -188,6 +189,7 @@ export function drawWax(ctx,top,wax) {
   if(!wax.trails.length) return;
   if(lastPlate!==wax.plate || wax.time-lastTime>=.08) {
     projectDish(wax);
+    projectTrails(top,wax);
     lastPlate=wax.plate;
     lastTime=wax.time;
   }
@@ -198,6 +200,6 @@ export function drawWax(ctx,top,wax) {
   for (let x = -36; x <= 36; x++) ctx.lineTo(x,-8.16+.18*sqrt(36**2-x*x));
   ctx.lineTo(36,-90);
   ctx.clip();
-  trails(ctx,top,wax);
+  ctx.drawImage(layer,-18,-84,36,84);
   ctx.restore();
 }

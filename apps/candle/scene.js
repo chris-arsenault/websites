@@ -1,6 +1,7 @@
-import { candle, holder, clipRim } from './materials.js';
+import { candle, holder, clipRim, resolution } from './materials.js';
 import { drawWax, behindHolder } from './liquid.js';
 import { smoke } from './smoke.js';
+import { illuminate } from './optics.js';
 import { flame } from './flame.js';
 
 const canvas = document.querySelector('#room');
@@ -28,7 +29,7 @@ function wick(f,diameter,wax) {
   for(const p of w.points) {
     const x=f.x+p.x, y=f.y+p.y, z=f.z+p.z;
     p.hidden=w.bent && (behindHolder(x,y,z,wax) ||
-      (p.angle<Math.PI/2 && y-.18*z<f.rim[Math.floor((x+14)*12)]));
+      (p.angle<Math.PI/2 && y-.18*z<f.rim[Math.floor((x+14)*resolution)]));
   }
   const end=-w.rise+.18*w.dz;
   const color = ctx.createLinearGradient(0,0,w.dx,end);
@@ -104,7 +105,9 @@ function solids(state) {
 
 export function draw(state,zoom) {
   const w = innerWidth, h = innerHeight;
-  const density = Math.min(devicePixelRatio,2, 2200 / Math.max(w,h));
+  // Bound the full-frame composites, especially on high-DPI displays.
+  const budget = illuminate ? 3840*2160 : 2560*1440;
+  const density = Math.min(devicePixelRatio,Math.sqrt(budget/(w*h)));
   const width = Math.round(w*density), height = Math.round(h*density);
   if (canvas.width !== width || canvas.height !== height) {
     canvas.width = width;
@@ -159,7 +162,7 @@ export function draw(state,zoom) {
     ctx.translate(0,f.y-f.source);
     if(f.lit) {
       ctx.globalCompositeOperation='screen';
-      ctx.drawImage(flame(f),-48,-64,96,60);
+      flame(ctx,f);
     }
     ctx.restore();
   }

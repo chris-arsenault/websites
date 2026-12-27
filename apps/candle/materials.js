@@ -109,7 +109,7 @@ export const holder = surface(76, 28, 12, 21, brassPixel);
 
 // Orthographic projection down onto the evolving surface. Cache the
 // footprint rays, then resolve visibility from the front to the back.
-const resolution = 12;
+export const resolution = 16;
 const body = document.createElement('canvas');
 body.width=28*resolution;
 body.height=74*resolution;
@@ -145,6 +145,34 @@ function crossSection(config) {
   return rows;
 }
 
+// The wall's relief and diffuse shading are fixed by the cast. Only
+// the transmission and rim highlight move with the pool and flame.
+const wall=new Float32Array(frame.data.length);
+function bakeWall(color) {
+  for(let i=0;i<rays.length;i++) {
+    const {x,ray}=rays[i];
+    if(!ray.length) continue;
+    const front=ray[0].z;
+    const normal=((rays[i-4]?.ray[0]?.z??front)-(rays[i+4]?.ray[0]?.z??front))*resolution/8;
+    for(let row=0;row<body.height;row++) {
+      const y=84-(row+.5)/resolution;
+      const h=relief(x,-y);
+      const nx=normal-(relief(x+.04,-y)-h)/.04;
+      const ny=-(relief(x,-y-.04)-h)/.04;
+      const norm=sqrt(nx*nx+ny*ny+1);
+      const diffuse=max(0,(-.77*nx+.32*ny+.54)/norm);
+      const shine=max(0,(-.55*nx+.32*ny+.77)/norm)**38;
+      const shade=(42+72*diffuse+3.3*front+35*shine+11*h)*(1-.28*bell((x-6)/5));
+      const grain=4*sin(i*77.3+row*91.7+sin(i*row));
+      const p=4*(row*body.width+i);
+      wall[p]=(shade+17*bell((y-22)/8)+22*shine)*color[0]+grain;
+      wall[p+1]=(.8*shade+22*shine)*color[1]+grain;
+      wall[p+2]=(.52*shade+13*diffuse+22*shine)*color[2]+grain;
+      wall[p+3]=exp((y-84)/13);
+    }
+  }
+}
+
 const corners=[0,1,N,N+1];
 
 export function candle(state) {
@@ -153,6 +181,7 @@ export function candle(state) {
   if(cast!==wax) {
     cast=wax;
     rays=crossSection(config);
+    bakeWall(wax.stock.color);
   } else if(active===lit && wax.time-updated<.4) return body;
   updated=wax.time;
   active=lit;
@@ -167,9 +196,8 @@ export function candle(state) {
   for(let i=0;i<rays.length;i++) {
     const {x,ray}=rays[i];
     if (!ray.length) continue;
-    const front=ray[0].z;
-    const normal=((rays[i-4]?.ray[0]?.z??front)-(rays[i+4]?.ray[0]?.z??front))*resolution/8;
-    let row=body.height;
+    const edge=42+28*cos(x);
+    let bottom=body.height;
     let side=true;
     for(const {k,z,weights} of ray) {
       let top=0, liquid=0, sum=0;
@@ -183,8 +211,8 @@ export function candle(state) {
       if(!sum) continue;
       const rim=top/sum-slope*z;
       for (const f of fires) if(z>=f.z && rim>f.rim[i]) f.rim[i]=rim;
-      const stop=max(0,Math.round((84-rim)*resolution));
-      if(stop>=row) continue;
+      const stop=max(0,(84-rim)*resolution);
+      if(stop>=bottom) continue;
       let glint=0, light=0;
       for(const f of fires) if(f.lit) {
         light+=exp(-((x-f.hotX)**2+(z-f.hotZ)**2)/330)*min(1.3,f.heat/70);
@@ -192,37 +220,43 @@ export function candle(state) {
       }
       light=min(1.17,light*1.52);
       const wet=clamp(liquid/sum*5);
+      const transmission=side ? light*exp((84-rim)/13) : 0;
+      let row=Math.ceil(bottom);
       while(row>stop) {
         const y=84-(--row+.5)/resolution;
+        const p=4*(row*body.width+i);
         const d=rim-y;
         let r,g,b;
         if(side) {
-          const h=relief(x,-y);
-          const nx=normal-(relief(x+.04,-y)-h)/.04;
-          const ny=-(relief(x,-y-.04)-h)/.04;
-          const norm=sqrt(nx*nx+ny*ny+1);
-          const diffuse=max(0,(-.77*nx+.32*ny+.54)/norm);
-          const shine=max(0,(-.55*nx+.32*ny+.77)/norm)**38;
-          const shade=(42+72*diffuse+3.3*z+35*shine+11*h)*(1-.28*bell((x-6)/5));
-          const glow=light*exp(-d/13);
-          const spec=22*shine+light*bell(d/.47)*(42+28*cos(x));
-          r=shade+17*bell((y-22)/8)+spec+207*glow;
-          g=.8*shade+spec+132*glow;
-          b=.52*shade+13*diffuse+spec+33*glow;
+          const glow=transmission*wall[p+3];
+          const spec=d<1.5 ? light*bell(d/.47)*edge : 0;
+          r=wall[p]+(spec+207*glow)*color[0];
+          g=wall[p+1]+(spec+132*glow)*color[1];
+          b=wall[p+2]+(spec+33*glow)*color[2];
         } else {
           const spec=wet*(165*glint+62*bell((z+6)/.64)+46*bell((z-7)/1.2));
           const shade=light*(1-.36*wet*bell(z/5));
-          r=132+127*shade+spec;
-          g=98+87*shade-45*wet+spec;
-          b=61+43*shade-39*wet+spec;
+          const grain=4*sin(i*77.3+row*91.7+sin(i*row));
+          r=(132+127*shade+spec)*color[0]+grain;
+          g=(98+87*shade-45*wet+spec)*color[1]+grain;
+          b=(61+43*shade-39*wet+spec)*color[2]+grain;
         }
-        const p=4*(row*body.width+i);
-        const grain=4*sin(i*77.3+row*91.7+sin(i*row));
-        pixels[p]=r*color[0]+grain;
-        pixels[p+1]=g*color[1]+grain;
-        pixels[p+2]=b*color[2]+grain;
-        pixels[p+3]=255;
+        // Adjacent rays can share a pixel. Accumulate their visible
+        // fractions, leaving partial coverage at the outer silhouette.
+        const coverage=min(bottom,row+1)-max(row,stop);
+        const prev=pixels[p+3]/255;
+        if(prev) {
+          const t=prev/(prev+coverage);
+          r+=(pixels[p]-r)*t;
+          g+=(pixels[p+1]-g)*t;
+          b+=(pixels[p+2]-b)*t;
+        }
+        pixels[p]=r;
+        pixels[p+1]=g;
+        pixels[p+2]=b;
+        pixels[p+3]=255*(prev+coverage);
       }
+      bottom=stop;
       side=false;
     }
   }
