@@ -4,6 +4,9 @@ import {
   shapes,
   families,
   styles,
+  moods,
+  lengths,
+  position,
   mod,
   rootName,
   keyName,
@@ -25,6 +28,8 @@ const initial = {
   list: [],
   key: 0,
   style: 'Neo soul',
+  mood: 'Any mood',
+  bars: 4,
   bpm: 96,
   meter: 4,
   loop: true,
@@ -48,7 +53,11 @@ try {
     saved.bpm <= 260 &&
     [2, 3, 4, 5, 6, 7].includes(saved.meter)
   )
-    savedWork = saved;
+    savedWork = {
+      ...saved,
+      mood: Object.hasOwn(moods, saved.mood) ? saved.mood : initial.mood,
+      bars: lengths.includes(saved.bars) ? saved.bars : initial.bars,
+    };
 } catch {
   /* Storage may be unavailable in private browsing. */
 }
@@ -71,7 +80,7 @@ function valid(c) {
 let cursor = state.list.length,
   extent = null,
   pendingKey = state.key;
-let lens = 'function',
+let lens = 'guided',
   replacing = false;
 let tab = 'next',
   root = '',
@@ -100,7 +109,18 @@ const branch = end;
 const span = () => ((!gap() || replacing) && branch() < state.list.length ? 1 : 0);
 const origin = () => state.list[branch() - 1];
 const destination = () => (span() ? state.list[branch()] : null);
-const following = () => state.list[branch() + span()] ?? (state.loop && branch() > 0 ? state.list[0] : null);
+const phrase = () =>
+  position(
+    state.list,
+    branch(),
+    state.meter,
+    state.bars,
+    preview?.beats ?? destination()?.beats ?? nextBeats,
+  );
+function following() {
+  const plan = phrase();
+  return state.list[branch() + span()] ?? (state.loop && plan.left === plan.duration ? plan.home : null);
+}
 const branchKey = () => (gap() ? pendingKey : (destination()?.k ?? state.key));
 const key = () => (gap() ? pendingKey : state.list[start()].k);
 const current = () => preview ?? (gap() ? null : state.list[start()]);
@@ -245,6 +265,8 @@ function render(scroll = false) {
   $('#meter').textContent = state.meter + '/4';
   $('#loop').ariaPressed = state.loop;
   $('#style b').textContent = state.style;
+  $('#mood b').textContent = state.mood;
+  $('#return b').textContent = 'Return · ' + state.bars + (state.bars === 1 ? ' bar' : ' bars');
   $('#key b').textContent = keyName(key());
   $('#count').textContent =
     state.list.length + ' chord' + (state.list.length === 1 ? '' : 's') + ' · ' + beats(total(state.list));
@@ -291,9 +313,9 @@ function drawMap(trial = preview, scroll = false) {
   if (trial) seq.splice(at, n, { c: trial, i: n ? at : null, trial: true });
   const widths = seq.map(({ c, trial }) =>
     Math.max(
-      66,
-      Math.min(170, 26 * c.beats),
-      24 + symbol(c).length * 8 + (trial && n ? symbol(destination()).length * 7 + 18 : 0),
+      46,
+      Math.min(100, 15 * c.beats),
+      13 + symbol(c).length * 7 + (trial && n ? symbol(destination()).length * 7 + 18 : 0),
     ),
   );
   const row = seq
@@ -400,11 +422,12 @@ function renderGrid() {
   const k = branchKey();
   candidates =
     tab === 'next'
-      ? suggest(context, branch(), k, state.style, state.loop, state.meter)
+      ? suggest(context, branch(), k, state.style, phrase(), state.mood, preview)
       : (tab === 'key' ? inKey(k) : library(k)).map((c) => ({ ...c, hint: notes(c).join(' · ') }));
   $('#more').hidden = candidates.length <= limit;
   const cloud = tab === 'next';
   $('#palette').classList.toggle('cloud', cloud);
+  if (!cloud) delete grid.dataset.lens;
   $('#fork').hidden = !cloud;
   const rejoin = $('#rejoin'),
     right = following();
@@ -420,7 +443,7 @@ function renderGrid() {
       roman(right) +
       '</small>';
   }
-  $('#views').hidden = $('#legend').hidden = $('.explanation').hidden = !cloud;
+  $('#views').hidden = $('#legend').hidden = $('#advice').hidden = !cloud;
   grid.innerHTML =
     candidates
       .slice(0, limit)
@@ -436,6 +459,7 @@ function renderGrid() {
 function layout() {
   if (tab !== 'next' || !grid.clientWidth || !grid.clientHeight) return;
   for (const el of all('[data-view]')) el.ariaPressed = el.dataset.view === lens;
+  grid.dataset.lens = lens;
   const list = candidates.map((c) => (same(c, preview) ? { ...c, inv: preview.inv } : c));
   const rejoin = $('#rejoin');
   const exitX = rejoin.offsetWidth ? rejoin.offsetLeft + rejoin.offsetWidth / 2 : null;
@@ -460,11 +484,62 @@ function layout() {
     tile.style.setProperty('--d', d + 'px');
     tile.querySelector('.degree').textContent = roman(c) + (lens === 'motion' ? ' · ' + tag : '');
     tile.querySelector('.symbol').innerHTML = label(c);
-    tile.ariaLabel = [symbol(c), tag, c.hint].join(', ');
+    const recommended = i === list.findIndex((choice) => choice.fit === 1);
+    tile.ariaLabel =
+      [symbol(c), tag, c.hint, c.why].join(', ') + (recommended ? ' Suggested for this phrase.' : '');
+    tile.dataset.group = c.group;
+    tile.classList.toggle('best', recommended);
     paths[i].setAttribute('stroke', color(c));
     paths[i].classList.toggle('lit', same(c, preview));
   }
-  $('#caption').textContent = caption;
+  $('#caption').textContent = lens === 'guided' ? guidance() : caption;
+}
+function updateProgress(trial) {
+  const { bar, offset, left, duration, home, phase } = phrase();
+  const target = home ? symbol(home) : 'the return';
+  const complete = phase === 'return' && !trial && branch() === state.list.length;
+  const label =
+    phase === 'return'
+      ? 'Return to ' + target
+      : duration > left
+        ? beats(left) + ' to return · shorten by ' + beats(duration - left)
+        : beats(left) + ' to ' + target;
+  $('#place').textContent = complete
+    ? state.bars + (state.bars === 1 ? ' bar' : ' bars') + ' complete · Return to ' + target
+    : 'Bar ' + bar + ' of ' + state.bars + ' · ' + label;
+  $('#measure').innerHTML = range(state.bars)
+    .map((i) => {
+      const filled = (n) => (complete ? 100 : Math.min(100, Math.max(0, 100 * (n / state.meter - i))));
+      return '<i style="--done:' + filled(offset) + '%;--next:' + filled(offset + duration) + '%"></i>';
+    })
+    .join('');
+}
+function guidance() {
+  const { phase, home, left, duration } = phrase();
+  const best = candidates.find((c) => c.fit === 1) ?? candidates[0];
+  const tryIt = 'Try ' + symbol(best) + ' to ' + best.hint[0].toLowerCase() + best.hint.slice(1) + '.';
+  if (duration > left)
+    return 'This chord goes past the return. Set its length to ' + beats(left) + ' to land on time.';
+  const right = state.list[branch() + span()];
+  if (right) return 'Listen for the change into ' + symbol(right) + '. ' + tryIt;
+  if (phase === 'return')
+    return branch() === state.list.length
+      ? 'Your phrase is complete. Play it back or start the next phrase on ' + symbol(home) + '.'
+      : 'This is the return. ' + tryIt;
+  if (phase === 'start')
+    return state.mood === 'Any mood'
+      ? 'Try ' + symbol(best) + ' for a familiar start, or choose a mood to shape the suggestions.'
+      : moods[state.mood].description + ' Try ' + symbol(best) + ' first.';
+  if (phase === 'close')
+    return 'Lead back to ' + symbol(home) + '. Try ' + symbol(best) + ' and listen for the pull.';
+  if (phase === 'approach') return 'Leave room for the return to ' + symbol(home) + '. ' + tryIt;
+  return (
+    (state.mood === 'Any mood'
+      ? 'Explore a little farther from the opening.'
+      : moods[state.mood].description) +
+    ' ' +
+    tryIt
+  );
 }
 function routeLabel(c) {
   const left = origin(),
@@ -493,6 +568,7 @@ function light(el) {
   $('#palette').classList.toggle('highlight', !!active);
   const c = hover && !same(hover, preview) ? hover : preview;
   routeLabel(c);
+  updateProgress(c);
   if (
     !playing &&
     state.list.length &&
@@ -501,10 +577,14 @@ function light(el) {
     drawMap(c ? { ...c, beats: preview?.beats ?? destination()?.beats ?? nextBeats } : null, !!c);
     if (c !== preview) $('#map [data-trial]')?.setAttribute('data-hover', '');
   }
+  const item = c && candidates.find((x) => same(x, c));
   const detail = c ? transition(origin(), c, following(), destination()) : '';
-  $('#relation').textContent = c
-    ? [tab === 'next' ? candidates.find((x) => same(x, c))?.hint : null, detail].filter(Boolean).join(' · ')
-    : '';
+  $('#relation').textContent =
+    item && tab === 'next'
+      ? lens === 'guided'
+        ? symbol(c) + ' · ' + item.why
+        : [item.hint, detail].filter(Boolean).join(' · ')
+      : detail;
   $('#caption').hidden = !!$('#relation').textContent;
 }
 function idleHint() {
@@ -564,14 +644,12 @@ function choose(c, forcePreview = false) {
   if (!forcePreview && same(c, preview)) return commit();
   const size = preview?.beats ?? destination()?.beats ?? nextBeats;
   halt();
-  if (preview?.inv) {
-    preview = null;
-    layout();
-  }
+  const revoice = preview?.inv || c.inv;
   preview = { ...chord(branchKey(), c.r, c.q, size), inv: c.inv };
-  const phrase = [origin(), preview, following()].filter(Boolean);
-  if (forcePreview || phrase.length === 1) audition(preview);
-  else play(phrase, { preview: Math.min(0.7, 60 / state.bpm) }).catch(audioFailure);
+  if (revoice) layout();
+  const snippet = [origin(), preview, following()].filter(Boolean);
+  if (forcePreview || snippet.length === 1) audition(preview);
+  else play(snippet, { preview: Math.min(0.7, 60 / state.bpm) }).catch(audioFailure);
   renderFocus();
 }
 function commit() {
@@ -607,6 +685,7 @@ function adjust(field, value) {
   if (preview) {
     halt();
     preview = { ...preview, [field]: value };
+    if (field === 'beats') renderGrid();
     renderFocus();
     if (field !== 'beats') {
       layout();
@@ -614,6 +693,7 @@ function adjust(field, value) {
     }
   } else if (gap()) {
     nextBeats = value;
+    renderGrid();
     renderFocus();
   } else {
     change((s) => {
@@ -736,11 +816,15 @@ $('#inspector').onclick = (e) => {
 $('#reset').onclick = () => {
   halt();
   preview = null;
-  layout();
+  renderGrid();
   renderFocus();
 };
 const grid = $('#grid');
 new ResizeObserver(layout).observe(grid);
+new ResizeObserver(() => {
+  reveal($('.clip.focus'));
+  reveal($('#map [aria-pressed=true]'));
+}).observe($('#track'));
 $('#rejoin').onclick = () => select((branch() + span()) % state.list.length);
 $('#views').onclick = (e) => {
   const next = e.target.closest('[data-view]');
@@ -943,6 +1027,39 @@ function picker(el, title, values, currentValue, format, onchange) {
     onchange(b.dataset.value);
   });
 }
+$('#mood').onclick = () =>
+  popup(
+    $('#mood'),
+    'How should it feel?',
+    '<div class="moods">' +
+      Object.entries(moods)
+        .map(
+          ([m, v]) =>
+            '<button data-mood="' +
+            m +
+            '" aria-pressed="' +
+            (state.mood === m) +
+            '"><b>' +
+            m +
+            '</b><span>' +
+            v.description +
+            '</span></button>',
+        )
+        .join('') +
+      '</div>',
+    (b) => change((s) => (s.mood = b.dataset.mood), cursor, extent, pendingKey),
+  );
+$('#return').onclick = () =>
+  popup(
+    $('#return'),
+    'Return to the opening after',
+    '<div class="picker">' +
+      switches(lengths, state.bars, (n) => n + (n === 1 ? ' bar' : ' bars')) +
+      '</div><p class="returnNote">Each bar holds ' +
+      state.meter +
+      ' beats. This guides which chords appear. With looping on, playback repeats the chords you add.</p>',
+    (b) => change((s) => (s.bars = +b.dataset.value), cursor, extent, pendingKey),
+  );
 $('#style').onclick = () =>
   picker(
     $('#style'),
@@ -1313,7 +1430,9 @@ $('#legend').onclick = () =>
   modal(
     'Reading the map',
     `
-<p><b>Size and line weight</b> show relative fit for this style, key, phrase position and neighboring chords. These are rules of thumb based on chord patterns. They don’t represent measured probabilities.</p>
+<p><b>Guided</b> · Familiar moves follow the key or common patterns in your style. Detours change the color while keeping a connection. Surprises introduce less expected notes. The star marks a strong fit for your goal. Try other directions by ear.</p>
+<p><b>Return</b> · Choose how many bars to write before coming back to your first chord. The bright part of the bar strip shows the chord you’re choosing. Adjust its beats to change how much time remains.</p>
+<p><b>Size and line weight</b> show relative fit for the mood, style, key, phrase position and neighboring chords. These are rules of thumb based on chord patterns. They don’t represent measured probabilities.</p>
 <p><b>Function</b> places chords between home, departure and pull. Position blends a typical role with shared tones from the tonic, subdominant and dominant seventh. A chord can serve other roles in context.</p>
 <p><b>Circle of fifths</b> puts the key at twelve o’clock. Follow the spokes clockwise in perfect fifths. Thin lines lead displaced chords back to their positions.</p>
 <p><b>Voice leading</b> compares the piano notes against the selected chord, or the tonic at the start. Moving right increases total motion in semitones (st). Height tracks the change in bass. Extra voices enter or leave freely.</p>

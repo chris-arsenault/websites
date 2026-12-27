@@ -1,4 +1,4 @@
-import { chord, midiNotes, mod, rootName, symbol, keyName, shapes } from './harmony.js';
+import { familiesOfMoves, chord, midiNotes, mod, rootName, symbol, keyName, shapes } from './harmony.js';
 
 // Match the notes that actually sound, low to high, without voice crossings.
 // Match all voices of the smaller chord. Extra notes enter or leave independently.
@@ -122,9 +122,9 @@ function orbit(points, w, h, size) {
 export function landscape(list, lens, from, k, w, h, exitX) {
   const ref = reference(from, k);
   const size = Math.min(
-    120,
-    Math.max(55, w * 0.143),
-    h * 0.224,
+    82,
+    Math.max(51, w * 0.114),
+    h * 0.196,
     lens === 'fifths' ? Math.min(w, h) * 0.206 : Infinity,
   );
   const cx = w * 0.5,
@@ -141,7 +141,24 @@ export function landscape(list, lens, from, k, w, h, exitX) {
     [0.75, 0.2],
     [0.75, 0.8],
   ].map(([x, y]) => [w * x, h * y]);
-  if (lens === 'function') {
+  if (lens === 'guided') {
+    for (const [j, title] of familiesOfMoves.entries()) {
+      const x = w * [0.17, 0.505, 0.836][j];
+      guide += text(x, 15, title.toUpperCase(), 'tier tier' + j);
+      guide +=
+        '<path class="band" d="M' +
+        (x - w * 0.045) +
+        ' 29 Q' +
+        (x + w * 0.16) +
+        ' ' +
+        cy +
+        ' ' +
+        (x - w * 0.045) +
+        ' ' +
+        (h - 6) +
+        '"/>';
+    }
+  } else if (lens === 'function') {
     // Affinity combines the chord's role and common pitch classes with I, IV and V7.
     guide += '<polygon points="' + poles.join(' ') + '"/>';
     guide += '<path d="M' + poles[0][0] + ' 23V' + cy + '"/>';
@@ -202,7 +219,16 @@ export function landscape(list, lens, from, k, w, h, exitX) {
     const move = metrics[i],
       functionIndex = role(c);
     let tx, ty, tag;
-    if (lens === 'function') {
+    if (lens === 'guided') {
+      const group = c.group,
+        peers = list.filter((other) => other.group === group);
+      const row = peers.indexOf(c);
+      const dy = peers.length === 3 ? [0, -1, 1][row] : peers.length === 2 ? [-0.58, 0.58][row] : 0;
+      const spread = Math.min(h * 0.31, 166);
+      tx = w * ([0.17, 0.505, 0.836][group] + (0.55 - dy * dy) * (small ? 0.043 : 0.087));
+      ty = cy + spread * dy + (group === 1 ? -h * 0.042 : group === 0 ? h * 0.025 : 0);
+      tag = familiesOfMoves[group];
+    } else if (lens === 'function') {
       const weights = exemplars.map(
         (example, j) => (functionIndex === j ? 11 : 0) + motion(example, c).common,
       );
@@ -223,10 +249,16 @@ export function landscape(list, lens, from, k, w, h, exitX) {
       ty = cy - ((h * 0.5 - 38) * move.bass) / maxBass;
       tag = move.cost + ' st';
     }
-    const d = size * (0.74 + 0.32 * Math.sqrt(c.fit ?? 0));
+    const base = lens === 'guided' ? Math.min(80, Math.max(51, w * 0.127), h * 0.172) : size;
+    const d = Math.max(42, base * (0.77 + 0.26 * Math.sqrt(c.fit ?? 0)));
     return { i, tx, ty, d, tag, angle: (mod((c.r - k) * 7) * Math.PI) / 6 };
   });
   if (lens === 'fifths') orbit(points, w, h, size);
+  else if (lens === 'guided')
+    for (const node of points) {
+      node.x = node.tx;
+      node.y = node.ty;
+    }
   else separate(points, w, h, size);
   const paths = points.map(({ i, x, y, tx, ty, d }) => {
     const c = list[i],
@@ -418,7 +450,9 @@ export function voiceTrace(list, widths, candidate, index, span) {
     return lines;
   }
   return (
-    '<svg aria-hidden="true" class="trace" width="' +
+    '<svg aria-hidden="true" class="trace" preserveAspectRatio="none" viewBox="0 0 ' +
+    w +
+    ' 46" width="' +
     w +
     '" height="46">' +
     (candidate ? paths(list, true) : '') +

@@ -35,8 +35,10 @@
   <main class="wrap">
     <div class="row heading">
       <div class="row options">
+        <button class="outline" id="mood"><b></b><i data-icon="down"></i></button>
         <button class="outline" id="key" data-icon="key"><b></b><i data-icon="down"></i></button>
         <button class="outline" id="style" data-icon="style"><b></b><i data-icon="down"></i></button>
+        <button class="outline" id="return" data-icon="loop"><b></b><i data-icon="down"></i></button>
       </div>
       <div class="row history">
         <button id="resume" hidden>Resume</button>
@@ -62,14 +64,16 @@
       <div class="viewbar row">
         <div id="branchLabel"></div>
         <div id="views" class="row" role="group" aria-label="Harmonic map">
+          <button data-view="guided">Guided</button>
           <button data-view="function">Function</button>
           <button data-view="fifths">Circle of fifths</button>
           <button data-view="motion">Voice leading</button>
         </div>
-        <button id="legend" data-icon="help" aria-label="How to read the map">Size shows style fit</button>
+        <button id="legend" data-icon="help" aria-label="How to read the map">Map guide</button>
       </div>
       <div class="row explanation">
-        <span id="caption"></span><span id="relation"></span>
+        <div id="progress"><span id="place"></span><div id="measure"></div></div>
+        <div id="advice" aria-live="polite"><span id="caption"></span><span id="relation"></span></div>
       </div>
       <div class="stage">
         <div id="origin">

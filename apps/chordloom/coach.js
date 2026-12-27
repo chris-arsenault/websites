@@ -17,7 +17,11 @@ function prompt(mode, state) {
       : 'Suggest up to three independent single-chord substitutions or inversions to improve this progression. Keep each duration and local key. Explain the effect on the neighbors in one sentence each. Return {"changes":[{"position":1,"root":0,"quality":"maj7","inversion":0,"why":"..."}]}. Use one-based positions, integer root pitch classes 0=C to 11=B, zero-based inversions (0=root position), and only these exact quality strings: ' +
         JSON.stringify([...shapes.keys()]);
   return (
-    'Act as a practical harmony teacher. Return only JSON. Discuss chords only. Do not quote or reproduce songs. ' +
+    'Explain the sound in plain language for a beginner. The intended mood is ' +
+    state.mood +
+    '. Aim to return to the opening chord every ' +
+    state.bars +
+    ' bars. Return only JSON. Discuss chords only. Do not quote or reproduce songs. ' +
     details +
     ' Style ' +
     state.style +

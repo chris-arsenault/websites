@@ -193,58 +193,239 @@ function decode(token, k) {
 const id = (c) => c.r + '_' + c.q;
 const dominant = (c) => c && /^(7|9|11|13|aug7)/.test(c.q);
 const leads = (from, to) => from && to && mod(from.r - to.r) === 7;
-export function reason(c, prev, next) {
-  const dist = mod(c.r - c.k);
-  if (prev && prev.k !== c.k) {
-    if (dist === 0) return 'Establish the new key';
-    if (dist === 7) return 'Lead into ' + tonic(c.k);
-    if (
-      notes(c).every((n) =>
-        scale(prev.k)
-          .map((d) => rootName(mod(prev.k + d), prev.k))
-          .includes(n),
-      )
-    )
-      return 'Bridge both keys';
-  }
-  if (leads(prev, c) && dominant(prev)) return 'Resolve ' + symbol(prev);
-  if (c.q.includes('sus') && dist === 7) return 'Delay resolution';
-  if (leads(c, next) && dominant(c)) return 'Lead into ' + symbol(next);
-  if (next && dominant(c) && mod(c.r - next.r) === 1) return 'Slide into ' + symbol(next);
-  if (dist === 5 && c.k < 12 && /^m(?!aj)/.test(c.q)) return 'Borrow a minor iv';
-  if (dist === 0 && !dominant(c)) return prev ? 'Return home' : 'Establish home';
-  if (dist === 7 && !c.q.startsWith('m')) return 'Build tension';
-  if (dominant(c)) return 'Pull toward ' + rootName(mod(c.r + 5), c.k);
-  if (!prev) {
-    if (dist === 5) return 'Open on the fourth';
-    if (dist === 9 && c.k < 12) return 'Relative minor';
-    if (dist === 3 && c.k >= 12) return 'Relative major';
-    if (dist === 2) return 'Set up the fifth';
-    if (dist === 4) return 'Gentle opening';
-    return 'Away from home';
-  }
-  if (prev.r === c.r) return 'Change the color';
-  if (dist === 2) return c.q.includes('9') ? 'Soften the approach' : 'Set up the dominant';
-  if (dist === 9 && c.k < 12) return 'Shift to relative minor';
-  if (dist === 3 && c.k >= 12) return 'Shift to relative major';
-  if (dist === 5) return 'Open up the harmony';
-  if (!scale(c.k).includes(dist)) return 'Add outside color';
-  if (mod(prev.r - c.r) === 1 || mod(prev.r - c.r) === 2) return 'Step down';
-  if (leads(prev, c)) return 'Move by a fifth';
-  return 'Keep moving';
+// Offsets are relative to the local key. A mood colors the opening, the
+// journey away from it and the approach to the first chord separately.
+export const moods = {
+  'Any mood': { description: 'Follow the sound of the style.' },
+  Triumphant: {
+    description: 'Open wide, climb, then make a bold return.',
+    start: ['1M', '1add9', '4M'],
+    away: ['4M', 'b7M', '5sus4', '6'],
+    close: ['5M', '57', '4M'],
+    color: /^(|add9|sus4|5)$/,
+  },
+  Dark: {
+    description: 'Start with tension. Let a strange note linger.',
+    start: ['1m', '6m', '4m'],
+    away: ['b2M', '4m', 'b6M', '1m', '2dim'],
+    close: ['57♭9', '5M', '4m'],
+    color: /^(m(?!aj)|dim|7♭)/,
+  },
+  Moody: {
+    description: 'Move between warm and melancholy sounds.',
+    start: ['6m7', '1maj7', '2m9'],
+    away: ['2m9', '3m7', '4maj7', '4m6', '6m7'],
+    close: ['57sus4', '4m6', '59'],
+    color: /^(m[79]|maj7|m6|9|7sus)/,
+  },
+  Dreamy: {
+    description: 'Keep notes floating through soft changes.',
+    start: ['1maj9', '4maj7', '1sus2'],
+    away: ['4maj9', '6m9', '1add9', '2m7', '5sus2'],
+    close: ['4maj7', '5sus4', '1add9'],
+    color: /add9|sus|maj[79]|m9/,
+  },
+  Bittersweet: {
+    description: 'Mix a bright beginning with a tender turn.',
+    start: ['1maj7', '4add9', '6m'],
+    away: ['6m', '4M', '4m', '3m7'],
+    close: ['4m', '4m6', '57'],
+    color: /^(m|maj7|add9|m6)$/,
+  },
+};
+export const lengths = [1, 2, 3, 4, 6, 8, 12, 16];
+export const familiesOfMoves = ['Familiar', 'Detour', 'Surprise'];
+export function position(list, index, meter, bars, duration) {
+  const elapsed = list.slice(0, index).reduce((sum, c) => sum + c.beats, 0);
+  const cycle = bars * meter,
+    offset = elapsed % cycle,
+    left = cycle - offset;
+  const bar = Math.floor(offset / meter) + 1;
+  const boundary = elapsed > 0 && offset === 0;
+  const phase = !elapsed
+    ? 'start'
+    : boundary
+      ? 'return'
+      : duration >= left
+        ? 'close'
+        : left - duration <= meter
+          ? 'approach'
+          : 'away';
+  return { meter, elapsed, offset, left, bar, phase, cycle, duration, home: index ? list[0] : null };
 }
 
-export function suggest(list, index, k, style, loop, meter = 4) {
-  const before = list.slice(0, index);
-  const prev = before.at(-1) ?? (loop && list.length > 1 ? list.at(-1) : null);
-  const bars = before.reduce((n, c) => n + c.beats, 0) / meter;
-  const ending = bars % 4 >= 3 || (index === list.length - 1 && index > 0);
-  const next = list[index + 1] ?? (loop && index > 0 && ending ? list[0] : null);
+const minorQuality = (c) => /^m(?!aj)/.test(c.q);
+const tones = (c) => shapes.get(c.q).tones.map((t) => mod(t.pitch + c.r));
+const inScale = (c, k) => tones(c).every((p) => scale(k).includes(mod(p - k)));
+function describe(c, prev, next, plan, style, matched) {
+  const d = mod(c.r - c.k),
+    root = rootName(c.r, c.k),
+    minor = minorQuality(c);
+  const home = plan.home;
+  const name = next && symbol(next);
+  const shared = prev
+    ? tones(c)
+        .filter((p) => tones(prev).includes(p))
+        .map((p) => rootName(p, c.k))
+    : [];
+  const outside = tones(c)
+    .filter((p) => !scale(c.k).includes(mod(p - c.k)))
+    .map((p) => rootName(p, c.k));
+  const movement = prev ? mod(c.r - prev.r) : 0;
+  const reason = (hint, why) => ({ hint, why });
+  if (plan.phase === 'return' && home && id(home) === id(c))
+    return reason('Come home', 'Repeat the opening sound so the whole phrase feels connected.');
+  if (prev && prev.k !== c.k && inScale(c, prev.k) && inScale(c, c.k))
+    return reason('Link the keys', 'These notes belong to both keys, so the change can slip by gently.');
+  if (next && leads(c, next)) {
+    if (c.q.includes('♭9'))
+      return reason(
+        'Sharpen the pull',
+        'One extra note adds a sting just before the relief of ' + name + '.',
+      );
+    if (c.q.includes('sus'))
+      return reason('Hold your breath', 'Leave a note hanging so ' + name + ' can release the tension.');
+    if (dominant(c) || !minor)
+      return reason(
+        'Pull to ' + name,
+        'This sets up a strong pull. Listen for the relief when ' + name + ' arrives.',
+      );
+    return reason(
+      'Ease into ' + name,
+      'The softer minor sound leads into ' + name + ' without a sharp push.',
+    );
+  }
+  if (next && mod(c.r - next.r) === 1)
+    return reason(
+      'Slide to ' + name,
+      'The roots are one small step apart. A strange sound can fall right into place.',
+    );
+  if (next && mod(c.r - next.r) === 5 && minor)
+    return reason(
+      'Sigh into ' + name,
+      'A darker chord just before ' + name + ' gives the return a wistful sound.',
+    );
+  if (prev && leads(prev, c) && dominant(prev))
+    return reason(
+      'Release tension',
+      'The pull in ' + symbol(prev) + ' lands here. Try it for a sense of arrival.',
+    );
+  if (home && id(home) === id(c))
+    return reason('Recall the start', 'Bring back the opening sound early for a moment of rest.');
+  if (d === 0 && c.k >= 12 !== minor && !c.q.includes('sus') && c.q !== '5')
+    return minor
+      ? reason(
+          'Turn darker',
+          'Keep the home note ' + root + ' but lower the note that gives the chord its brightness.',
+        )
+      : reason('Let light in', 'A major chord on the home note brings a flash of brightness.');
+  if (d === 5 && minor && c.k < 12)
+    return reason('Add a sigh', 'A familiar bright chord turns minor. Try it for a bittersweet dip.');
+  if (c.q.includes('sus'))
+    return reason(
+      'Leave it open',
+      'This chord keeps you guessing whether the next sound will be bright or sad.',
+    );
+  if (dominant(c)) {
+    const target = rootName(mod(c.r + 5), c.k);
+    if (d === 7)
+      return reason('Build tension', 'Leave a question hanging that a chord on ' + target + ' can answer.');
+    if (!d)
+      return reason('Push outward', 'Changing one note makes the home chord lean toward ' + target + '.');
+    return reason(
+      'Point to ' + target,
+      (outside.length ? outside[0] + ' adds an unexpected twist. ' : '') +
+        'Follow with a chord on ' +
+        target +
+        ' to hear it settle.',
+    );
+  }
+  if (outside.length) {
+    if (d === 1)
+      return reason(
+        'Startle the ear',
+        'Moving just above the home note makes the return feel much more dramatic.',
+      );
+    if (d === 10)
+      return reason('Go wider', 'The lowered note ' + outside[0] + ' gives this move a broad, open sound.');
+    if (d === 8)
+      return reason(
+        'Cast a shadow',
+        'A bright chord in an unexpected place can make the whole phrase feel darker.',
+      );
+    if (d === 6)
+      return reason('Break away', 'This root sits far from home. Try it for a sudden change of scene.');
+    return reason(
+      minor ? 'Darken the mood' : 'Change the light',
+      outside[0] + ' comes from outside ' + keyName(c.k) + '. Listen for the change in color.',
+    );
+  }
+  if (c.q.includes('add9'))
+    return reason('Add sparkle', 'The high note rings over a simple chord, making it feel more open.');
+  if (c.q === 'maj9') return reason('Let it float', 'Extra high notes soften the edges of a bright chord.');
+  if (c.q === 'm9')
+    return reason('Soften the edges', 'High notes add a little brightness above a darker minor sound.');
+  if (prev && movement === 0)
+    return reason('Change the shade', 'Keep the same root and listen for the new notes above it.');
+  if (d === 0)
+    return reason(
+      prev ? 'Settle down' : minor ? 'Start softly' : 'Start at home',
+      prev
+        ? 'The key’s home chord gives the ear a place to rest.'
+        : 'This gives the other chords a clear place to come back to.',
+    );
+  if (d === 9 && minor)
+    return reason(
+      'Turn inward',
+      'A minor chord with notes from the home chord adds sadness without a big jump.',
+    );
+  if (d === 5 && !minor)
+    return reason(
+      'Open up',
+      'This is a gentle way to move away from home and make room for a bigger change.',
+    );
+  if (d === 7) return reason('Build suspense', 'This makes the home chord sound like a natural next step.');
+  if (c.q.includes('dim') || c.q.includes('♭5'))
+    return reason('Add unease', 'The notes rub against each other. Use it briefly before a calmer chord.');
+  if (shared.length >= 2)
+    return reason(
+      'Keep ' + shared.slice(0, 2).join(' & '),
+      'Keep ' + shared.slice(0, 2).join(' and ') + ' in your ear as the other notes change.',
+    );
+  if (movement === 10 || movement === 11)
+    return reason('Step down', 'A small move down from ' + symbol(prev) + ' can help the phrase unwind.');
+  if (movement === 1 || movement === 2)
+    return reason(
+      'Step up',
+      'The root rises a small step from ' + symbol(prev) + ', giving the phrase momentum.',
+    );
+  if (d === 2)
+    return reason(
+      'Get moving',
+      'This soft sound leaves room to build tension on a chord rooted on ' +
+        rootName(mod(c.k + 7), c.k) +
+        '.',
+    );
+  if (minor) return reason('Soften the mood', 'Use this minor sound for a quieter, more reflective turn.');
+  return reason(
+    'Bring in light',
+    matched
+      ? 'A familiar move in ' + style + ' gives the phrase a lift.'
+      : 'The bright notes offer a little breathing room.',
+  );
+}
+
+export function suggest(list, index, k, style, plan, mood, pinned) {
+  const before = list.slice(0, index),
+    prev = before.at(-1);
+  const { home, phase, elapsed } = plan;
+  const next = list[index + 1] ?? (phase === 'close' ? home : null);
   const jazzy = jazzStyles.includes(style);
   const pool = new Map();
-  function add(c, points) {
-    const item = pool.get(id(c)) || { c, score: 0 };
+  function add(c, points, matched = false) {
+    const item = pool.get(id(c)) ?? { c, score: 0, matched: false };
     item.score += points;
+    item.matched ||= matched;
     pool.set(id(c), item);
   }
   const patterns = k < 12 ? styles[style] : [...styles[style], ...minorMoves];
@@ -253,6 +434,7 @@ export function suggest(list, index, k, style, loop, meter = 4) {
     chain.forEach((c, j) => {
       const left = chain.at(j - 1),
         right = chain[(j + 1) % chain.length];
+      const matched = prev ? prev.r === left.r : j === 0;
       let score = 2 + (j === index % chain.length ? 4 : 0);
       if (!prev && !j) score += 18;
       if (prev?.r === left.r) {
@@ -260,38 +442,101 @@ export function suggest(list, index, k, style, loop, meter = 4) {
         if (before.at(-2)?.r === chain.at(j - 2).r) score += 24;
       }
       if (next?.r === right.r) score += 24;
-      if (style === 'Blues' && i === 0 && j === Math.floor(bars) % 12) score += 100;
-      add(c, score / (1 + i * 0.09));
+      if (style === 'Blues' && i === 0 && j === Math.floor(elapsed / plan.meter) % 12) score += 100;
+      add(c, score / (1 + i * 0.09), matched);
     });
   });
   for (const c of inKey(k)) add(c, jazzy === (shapes.get(c.q).tones.length === 4) ? 5 : 1);
-  for (const t of ['57', '5sus4', '4m', 'b7M', '37', '27', '67', '1add9', '2m7']) add(decode(t, k), 4);
-  if (next) add(chord(k, next.r + 7, '7'), 8);
+  for (const t of ['57', '5sus4', '4m', 'b7M', 'b6M', 'b2M', 'b5M', '37', '27', '67', '1add9', '2m7'])
+    add(decode(t, k), 4);
+  const feel = moods[mood];
+  const colors = feel[phase === 'return' ? 'start' : phase === 'approach' ? 'away' : phase] ?? [];
+  colors.forEach((token, i) => {
+    const color = decode(token, k);
+    // Closing colors aim at the actual first chord, even if it isn't the tonic.
+    if (phase === 'close' && !list[index + 1]) color.r = mod(color.r + home.r - k);
+    add(color, [128, 94, 73, 54, 38][i] + (phase === 'close' ? 85 : 0));
+  });
+  if (next) {
+    add(chord(k, next.r + 7, '7'), phase === 'close' ? 136 : 34);
+    add(chord(k, next.r + 5, 'm'), phase === 'close' ? 52 : 11);
+    add(chord(k, next.r + 1, '7'), phase === 'close' ? 44 : 12);
+  }
+  if (phase === 'approach') {
+    // Set up the chord that will pull toward the opening root.
+    add(chord(k, home.r + 2, minorQuality(home) ? 'm7♭5' : jazzy ? 'm7' : 'm'), 94);
+    add(chord(k, home.r + 5, minorQuality(home) ? 'm' : jazzy ? 'maj7' : ''), 71);
+  }
+  if (phase === 'return') {
+    add({ ...home, k }, 500, true);
+    pool.get(id(home)).c = { ...home, k };
+  }
+  if (pinned) add(pinned, 0);
   for (const item of pool.values()) {
     const { c } = item,
       d = mod(c.r - k);
-    if (k >= 12 && !d && c.q.startsWith('m') && !c.q.startsWith('maj')) item.score += 12;
-    if (prev && id(c) === id(prev) && style !== 'Blues') item.score -= 65;
-    if (prev && dominant(prev) && leads(prev, c)) item.score += 32;
-    if (next && leads(c, next)) item.score += dominant(c) ? 28 : 10;
-    if (ending && d === 7) item.score += 14;
-    if (bars % 4 === 0 && !d) item.score += 22;
-    if (prev && prev.k !== k) {
-      if (!d || d === 7) item.score += 22;
-      if (reason(c, prev, next) === 'Bridge both keys') item.score += 20;
+    const inside = inScale(c, k);
+    const landing = next && leads(c, next);
+    const resolve = prev && dominant(prev) && leads(prev, c);
+    if (feel.color?.test(c.q)) item.score += 25;
+    if (!d && inside && phase === 'start') item.score += 42;
+
+    if (resolve) item.score += 60;
+    if (landing) item.score += dominant(c) ? 40 : 15;
+    if (prev && prev.k !== k && (!d || inScale(c, prev.k))) item.score += 24;
+    if (list[index] && id(c) === id(list[index])) continue;
+    const repeat = prev && id(c) === id(prev);
+    const pull = landing && dominant(c);
+    const natural = inside || item.matched || resolve || pull;
+    // A new note can be a familiar stylistic move. Reserve "surprise" for
+    // departures without that support, even if the chosen mood favors them.
+    const gentle =
+      tones(c).filter((p) => !scale(k).includes(mod(p - k))).length === 1 &&
+      (prev ? tones(c).some((p) => tones(prev).includes(p)) : [5, 7, 10].includes(d));
+    item.group = natural ? 0 : gentle ? 1 : 2;
+    if (repeat && style !== 'Blues' && phase !== 'return' && !(pinned && id(c) === id(pinned))) continue;
+    item.reason = describe(c, prev, next, plan, style, item.matched);
+  }
+  const sorted = [...pool.values()].filter((x) => x.reason).sort((a, b) => b.score - a.score);
+  // Pick distinct moves within each family. Prefer a new root or a different
+  // musical effect over three voicings that would all do the same thing.
+  const picked = [];
+  function chooseGroup(group, count) {
+    for (let i = 0; i < count; i++) {
+      let winner,
+        top = -Infinity;
+      for (const item of sorted) {
+        if (group === 1 ? item.group === 2 : item.group !== group) continue;
+        if (picked.some((p) => p.item === item || (p.group === group && p.item.c.r === item.c.r))) continue;
+        let value = item.score;
+        if (group === 1 && item.group === 1) value += 35;
+        if (picked.some((p) => p.item.c.r === item.c.r)) value -= 33;
+        if (picked.some((p) => p.item.reason.hint === item.reason.hint)) value -= 75;
+        if (value > top) {
+          winner = item;
+          top = value;
+        }
+      }
+      if (winner) picked.push({ group, item: winner });
     }
-    if (list[index] && id(c) === id(list[index])) item.score -= 120;
   }
-  const sorted = [...pool.values()].sort((a, b) => b.score - a.score);
-  const chosen = [];
-  for (const { c, score } of sorted) {
-    if (chosen.filter((x) => x.r === c.r).length >= 2) continue;
-    chosen.push({
-      ...c,
-      fit: Math.max(0, score) / Math.max(1, sorted[0].score),
-      hint: reason(c, prev, next),
-    });
-    if (chosen.length === 8) break;
+  chooseGroup(0, 3);
+  chooseGroup(1, 3);
+  chooseGroup(2, 2);
+  // Changing the preview's duration can move the return. Keep that chord
+  // available for the second click even when the other suggestions change.
+  if (pinned && !picked.some((p) => id(p.item.c) === id(pinned))) {
+    const choice = sorted.find((item) => id(item.c) === id(pinned));
+    if (choice) {
+      const last = picked.findLast((p) => p.group === choice.group);
+      if (last) last.item = choice;
+    }
   }
-  return chosen;
+  const best = Math.max(1, ...picked.map((p) => p.item.score));
+  return picked.map(({ item, group }) => ({
+    ...item.c,
+    ...item.reason,
+    group,
+    fit: Math.max(0, item.score) / best,
+  }));
 }
