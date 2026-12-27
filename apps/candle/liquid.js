@@ -9,8 +9,8 @@ function position(x, height, z) {
   const flare = min(1,max(0,(7-height)/3.4));
   const collar = min(1,max(0,(15-height)/1.5));
   const radius = Math.hypot(x,z)*(1-collar) + 12.3*collar + 4.1*flare;
-  return [radius*sin(u),
-    -height + radius*cos(u)*.18];
+  const depth=radius*cos(u);
+  return [radius*sin(u),-height+depth*.18,depth];
 }
 
 // Accumulate the wax in a height field. Surface normals from adjacent
@@ -24,33 +24,41 @@ const image = paint.createImageData(width,height);
 const relief = new Float32Array(width*height);
 const wetness = new Float32Array(width*height);
 
-function rivulet(top, trail) {
-  const {x,z,vol,energy}=trail;
+function rivulet(trail) {
+  const {x,z,vol,solid}=trail;
   // Reconstruct a rounded cross-section from local volume per mm.
   // Each row has its own liquid fraction, width and surface relief.
-  const start=max(1,Math.floor((84-top+.18*z)*scale));
+  const start=max(1,Math.floor((84-vol.findLastIndex(v=>v>0)-1+.18*z)*scale));
   for(let j=start;j<height-1;j++) {
     const y=j/scale-84;
     const h=-y+(position(x,-y,z)[1]-y);
-    if(h<3 || h>top) continue;
+    if(h<3 || h>=vol.length-1) continue;
     const k=Math.floor(h), t=h-k;
     const area=(1-t)*vol[k]+t*vol[k+1];
     if(area<.001) continue;
-    const wet=min(1,((1-t)*energy[k]+t*energy[k+1])/area);
+    const liquid=max(0,area-((1-t)*solid[k]+t*solid[k+1]));
+    const wet=min(1,sqrt(liquid/min(area,PI*1.6**2/8)));
     const side=x/(Math.hypot(x,z)||1);
     // The cross-section is a half disc of the simulated area. Seen
     // edge-on, only its outward half projects past the silhouette.
     const radius=sqrt(2*area/PI);
-    const center=position(x,h,z)[0]+side*radius*.5;
+    const [u,,depth]=position(x,h,z);
+    const center=u+side*radius*.5;
+    const row=Math.floor((21+y)*res);
     const w=radius*(1-.5*side*side);
     const left=max(0,Math.ceil((center-w+18)*scale));
     const right=min(width-1,(center+w+18)*scale);
     for(let i=left;i<=right;i++) {
       const dx=(i/scale-18-center)/w;
       const value=radius*sqrt(max(0,1-dx*dx));
+      // The same camera ray may hit a nearer deposit in the dish.
+      const col=Math.floor((i/scale+20)*res);
+      if(row>=0 && dishDepth[row*dish.width+col]>depth+value) continue;
       const p=j*width+i;
-      relief[p]=max(relief[p],value);
-      wetness[p]=max(wetness[p],wet);
+      if(value>relief[p]) {
+        relief[p]=value;
+        wetness[p]=wet;
+      }
     }
   }
 }
@@ -60,7 +68,7 @@ function trails(ctx,top,wax) {
   if (!runs.length) return;
   relief.fill(0);
   wetness.fill(0);
-  for (const run of runs) if (run.z>=0) rivulet(wax.surface[run.i],run);
+  for (const run of runs) if (run.z>=0) rivulet(run);
   const pixels = image.data;
   pixels.fill(0);
   for (let k = width; k < relief.length-width; k++) {
@@ -94,6 +102,7 @@ const dish=document.createElement('canvas');
 const res=6;
 dish.width=76*res;
 dish.height=28*res;
+const dishDepth=new Float32Array(dish.width*dish.height);
 const brush=dish.getContext('2d');
 const frame=brush.createImageData(dish.width,dish.height);
 const corners=[0,1,size,size+1];
@@ -101,7 +110,7 @@ const gradientX=new Float32Array(floor.length);
 const gradientZ=new Float32Array(floor.length);
 let lastPlate, lastTime;
 function projectDish(wax) {
-  const {vol,energy}=wax.plate;
+  const {vol,solid}=wax.plate;
   const tint=wax.stock.color;
   // Interpolate vertex normals across the film, including the slope
   // of the underlying metal and the edge of the deposit.
@@ -111,6 +120,7 @@ function projectDish(wax) {
     gradientX[i]=(level(i+1)-level(i-1))*.5;
     gradientZ[i]=(level(i+size)-level(i-size))*.5;
   }
+  dishDepth.fill(-Infinity);
   const pixels=frame.data;
   pixels.fill(0);
   for(let i=0;i<dish.width;i++) {
@@ -131,7 +141,7 @@ function projectDish(wax) {
         sum+=weight;
         base+=weight*floor[n];
         h+=weight*vol[n];
-        wet+=weight*energy[n];
+        wet+=weight*(vol[n]-solid[n]);
         dx+=weight*gradientX[n];
         dz+=weight*gradientZ[n];
       }
@@ -151,6 +161,7 @@ function projectDish(wax) {
       const end=min(dish.height,Math.ceil((21-bottom)*res));
       for(let j=first;j<end;j++) {
         if(brassDepth[(2*j+1)*dish.width*2+2*i+1]>depth+.1) continue;
+        dishDepth[j*dish.width+i]=depth;
         const p=4*(j*dish.width+i);
         const distance=top-21+(j+.5)/res;
         const shine=(glint*(48+125*wet)+reflection*20)*Math.exp(-max(0,distance)*2);

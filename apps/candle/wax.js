@@ -1,9 +1,9 @@
+import { Material, mobile, irradiance } from './thermal.js';
 import { Plate, Trail } from './deposits.js';
 import { footprint, stocks } from './stock.js';
 
-// A column contains 2 mm deep finite volumes of 1 mm² area. Store
-// specific enthalpy as an equivalent temperature, including the latent
-// interval at the melt point. Mobile liquid is a free surface above it.
+// A column contains 2 mm deep finite volumes of 1 mm² area. The free
+// surface is a well-mixed liquid layer above the solid enthalpy grid.
 export const N = 27, R = (N-1)/2, plane = N*N;
 const layers = 34, depth = 2, base = 14;
 const index = (x,z) => Math.round(x)+R + (Math.round(z)+R)*N;
@@ -14,21 +14,20 @@ export class Wax {
   constructor(config) {
     const stock = this.stock = stocks[config.stock];
     this.density = stock.density*1e-9; // kg per mm³
-    this.latent = stock.latent/stock.cp;
+    this.material = new Material(stock);
     this.heat = new Float32Array(plane*layers);
     this.temp = new Float32Array(plane*layers);
     this.height = new Float64Array(plane);
     this.surface = new Float64Array(plane);
     this.liquid = new Float64Array(plane);
     this.flux = new Float64Array(plane);
-    this.basin = new Uint16Array(plane);
     this.columns = [];
     this.edge = [];
     this.burned = this.time = 0;
-    this.plate = new Plate();
+    this.plate = new Plate(this.material);
     this.trails = [];
     this.temperature = 20;
-    this.heat.fill(20);
+    this.heat.fill(this.material.ambient);
     this.temp.fill(20);
     // Solid priming wax in the pores of each exposed 12 mm wick.
     // Estimate 65% void fraction and track the charge separately in mm³.
@@ -57,31 +56,34 @@ export class Wax {
     return this.columns.reduce((sum,{i})=>sum+this.height[i]-base+this.liquid[i],0)
       + this.reserves.reduce((sum,v)=>sum+v,0);
   }
-  get hasPool() { return this.liquid.some(depth=>depth>0); }
+  get hasPool() { return this.liquid.some((depth,i)=>this.height[i]+depth>this.height[i]); }
   wickTemperature(f) {
     // Average the surface touching the wick so exposing a new cold
     // voxel under its centre cannot abruptly chill the entire wick.
     let total=0;
     for (const i of f.contact) {
       const k=Math.max(0,Math.ceil((this.height[i]-base)/depth)-1);
-      total+=this.liquid[i]>0 ? this.temperature : Math.min(this.stock.melt,this.heat[i+k*plane]);
+      total+=this.liquid[i]>0 ? this.temperature : this.material.temperature(this.heat[i+k*plane]);
     }
     return total/f.contact.length;
   }
-  phase(i,k) {
-    if (base+depth*k >= this.height[i]) return 0;
-    return clamp((this.heat[i+k*plane]-this.stock.melt)/this.latent,0,1);
+  // Heat absorbed from the outside film goes into the adjoining voxel.
+  wall(i,y) {
+    if(y<base || y>=this.height[i]) return null;
+    const k=Math.floor((y-base)/depth), j=i+k*plane;
+    const volume=Math.min(depth,this.height[i]-base-k*depth);
+    return {j,volume,distance:.5,T:this.material.temperature(this.heat[j])};
   }
 
   // Thermal diffusion between all six neighbouring faces. A substep
   // keeps the explicit conduction stencil inside its stability bound.
   conduct(dt) {
     const {heat,temp,height,stock:s} = this;
-    const alpha = s.k/(s.density*s.cp)*1e6;
+    const alpha = s.k*.001/this.material.fusion;
     for (const {i} of this.columns) {
       const end = i+plane*Math.ceil((height[i]-base)/depth);
       for (let j=i; j<end; j+=plane)
-        temp[j] = Math.min(s.melt,heat[j]);
+        temp[j] = this.material.temperature(heat[j]);
     }
     for (const {i} of this.columns) {
       for (let k=0; k*depth<height[i]-base; k++) {
@@ -102,9 +104,11 @@ export class Wax {
     const {stock:s, height, liquid, density, heat} = this;
     this.time += dt;
     this.conduct(dt);
-    let free = 0, net = 0, melted = 0;
+    const m=this.material;
+    const charge=m.liquidHeat(this.temperature);
+    let free=0, energy=0;
     for (const {i,x,z} of this.columns) {
-      let power = 0, contact = 0;
+      let power = 0, contact = 0, side = 0;
       for (const f of fires) {
         if (!f.lit) continue;
         // Local heat transfer from the burning wick. Spread a small
@@ -115,31 +119,48 @@ export class Wax {
         const dx = x-f.hotX, dz = z-f.hotZ;
         // Project radiative feedback over the actual footprint. A tilted
         // plume moves the hot spot and reduces the intercepted flux.
-        const rise = Math.max(0,this.surface[i]-f.y);
-        const h = Math.max(7,10-rise);
-        const wall = clamp((rise-1)*.43,0,3);
-        power += f.feedback*f.intercept*(.78+wall*.48)*h/(1.95*(dx*dx+dz*dz+h*h)**1.5);
+        const y=this.surface[i], source=f.y+10, h=source-y;
+        const r2hot=dx*dx+dz*dz;
+        power+=irradiance(f,h,r2hot);
+        // Integrate the same source over the exposed vertical faces.
+        // A tall rim intercepts heat along its inner wall even when
+        // the flame is below its top. Collapse melt into this column.
+        for (const d of neighbours) {
+          const toward=Math.sign(d)*(Math.abs(d)===1 ? -dx : -dz);
+          if(toward<=0 || !height[i+d]) continue;
+          const bottom=Math.max(f.y,this.surface[i+d]);
+          if(bottom>=y) continue;
+          const b=source-bottom;
+          side+=f.feedback*f.intercept/1.95*toward/r2hot*
+            (b/Math.sqrt(r2hot+b*b)-h/Math.sqrt(r2hot+h*h));
+        }
       }
-      const water = liquid[i];
-      const T = water>0 ? this.temperature :
-        height[i]>base ? this.temp[i+(Math.ceil((height[i]-base)/depth)-1)*plane] : 20;
-      const loss = 1e-6*(9*(T-20)+.9*5.67e-8*((T+273)**4-293**4));
-      const toSolid = water>0 ? Math.max(0,this.temperature-s.melt)*s.k*.001/(water+.9) : power-loss;
-      if (water>0) net += power-loss-toSolid;
+      // The liquid layer intercepts a fraction of the incident light.
+      // A vanishing film must approach the dry boundary continuously.
+      const film=liquid[i];
+      const coverage=-Math.expm1(-film/.1);
+      const dry=height[i]>base ? this.temp[i+(Math.ceil((height[i]-base)/depth)-1)*plane] : 20;
+      const T=dry+coverage*(this.temperature-dry);
+      const loss=1e-6*(9*(T-20)+.9*5.67e-8*((T+273)**4-293**4));
+      // A colder newly exposed voxel can draw latent heat out of the
+      // last film. Limit the exchange to the energy actually present.
+      const conduction=(this.temperature-dry)*s.k*.001/(film+.9);
+      const toPool=Math.max(-film*charge*m.fusion/dt,coverage*(power-loss-conduction));
+      const toSolid=power-loss-toPool+side;
+      energy+=film*charge+dt*toPool/m.fusion;
       // A partially melted cell retains its latent heat until the front
       // reaches the exposed surface. Move mobile melt into the pool.
       if (height[i]>base) {
         const k = Math.ceil((height[i]-base)/depth)-1;
         const j = i+k*plane;
         const mass = height[i]-base-k*depth;
-        heat[j] += dt*(contact+toSolid)/(density*s.cp*mass);
-        const amount = mass*this.phase(i,k);
-        if (amount>0) {
-          net += Math.max(0,heat[j]-s.melt-this.latent)*mass*density*s.cp/dt;
-          heat[j] = s.melt;
-          height[i] = Math.max(base,height[i]-amount);
-          liquid[i] += amount;
-          melted += amount;
+        const e=mass*heat[j]+dt*(contact+toSolid)/m.fusion;
+        const amount=mobile(mass,e);
+        heat[j]=amount>0 ? 0 : e/mass;
+        if(amount>0) {
+          energy+=e;
+          height[i]=Math.max(base,height[i]-amount);
+          liquid[i]+=amount;
         }
       }
       free += liquid[i];
@@ -163,6 +184,7 @@ export class Wax {
         need-=take;
         if(need<=0) break;
       }
+      if(free>0) energy-=uptake*energy/free;
       free -= uptake;
       const available = this.reserves[f.id]+uptake;
       this.burned += Math.min(available,demand);
@@ -172,22 +194,25 @@ export class Wax {
         f.spent=true;
       }
     }
-    const capacity = Math.max(25,free)*density*s.liquidCp;
-    const sensible = Math.max(0,this.temperature-s.melt)*Math.max(0,capacity-melted*density*s.liquidCp)+net*dt;
-    this.temperature = s.melt + clamp(sensible/capacity,0,52);
-    if (sensible<0 && free>0) {
-      const freeze = Math.min(1,-sensible/(free*density*s.latent));
+    this.temperature=free>0 ? m.temperature(Math.max(1,energy/free)) : 20;
+    if(energy<free && free>0) {
+      const freeze=1-mobile(free,energy)/free;
       for (const {i} of this.columns) {
         const amount = Math.min(liquid[i]*freeze,base+depth*layers-height[i]);
         if (amount<=0) continue;
-        const start = Math.floor((height[i]-base)/depth);
+        const start=Math.floor((height[i]-base)/depth);
+        const old=height[i];
         height[i]+=amount;
         liquid[i]-=amount;
-        for(let k=start; k*depth<height[i]-base; k++) heat[i+k*plane]=s.melt;
+        for(let k=start; k*depth<height[i]-base; k++) {
+          const bottom=base+k*depth, j=i+k*plane;
+          const v=Math.min(depth,height[i]-bottom), prior=Math.max(0,old-bottom);
+          heat[j]=(prior*heat[j]+(v-prior)*Math.min(0,energy/free))/v;
+        }
       }
     }
 
-    this.runoff(dt);
+    this.runoff(dt,fires);
     if (!this.hasPool) this.temperature=20;
   }
 
@@ -200,13 +225,9 @@ export class Wax {
     return rings.filter(Boolean);
   }
 
-  runoff(dt) {
-    const {stock:s,liquid,height,flux,basin}=this;
-    // Contact angle hysteresis lets a wet outlet flow below the depth
-    // required to start a fresh spill on a dry rim.
-    const pin=.15*s.tension/.025;
-    const viscosity=s.viscosity*.001*Math.exp(2400*(1/(273+this.temperature)-1/(296+s.melt)));
-    const mobility=s.liquid*9.81*.0016/(3*viscosity);
+  runoff(dt,fires=[]) {
+    const {stock:s,liquid,height,flux}=this;
+    const mobility=this.material.mobility(this.temperature);
     // Compute all face fluxes from the same surface before moving any
     // liquid. Up to four neighbours can draw from each cell in a pass.
     const passes=10, relax=Math.min(.25,dt*9/s.viscosity);
@@ -223,54 +244,29 @@ export class Wax {
         }
       }
       for(const {i} of this.columns) liquid[i]+=flux[i];
-    }
-    // A connected pool can feed several outlets. Compute all demands
-    // before draining it so one channel cannot monopolise a pool.
-    basin.fill(0);
-    for(const lip of this.edge) {
-      if(basin[lip.i] || liquid[lip.i]<=(lip.wet ? pin*.37 : pin)) continue;
-      const pool=[lip.i];
-      basin[lip.i]=lip.i;
-      for(const i of pool) for(const d of neighbours) {
-        const j=i+d;
-        if(liquid[j]>0 && !basin[j]) {
-          basin[j]=lip.i;
-          pool.push(j);
-        }
-      }
-      const outlets=[];
-      let demand=0, sill=Infinity;
+      // Feed a spill from the edge cell as neighbours refill it. A
+      // wet connection alone cannot pull wax across an entire pool.
       for(const edge of this.edge) {
-        const depth=liquid[edge.i];
-        if(basin[edge.i]!==lip.i || depth<=(edge.wet ? pin*.37 : pin)) continue;
-        const amount=mobility*Math.min(.2,depth*1.8)**3*dt;
-        sill=Math.min(sill,height[edge.i]+pin*.37);
-        demand+=amount;
-        outlets.push({edge,amount});
-      }
-      const available=i=>Math.min(liquid[i],Math.max(0,height[i]+liquid[i]-sill));
-      let supply=0;
-      for(const i of pool) supply+=available(i);
-      if(!supply) continue;
-      const fraction=Math.min(1,demand/supply);
-      for(const i of pool) liquid[i]-=fraction*available(i);
-      for(const {edge,amount} of outlets) {
+        const i=edge.i;
+        if(!liquid[i]) continue;
+        const y=Math.floor(height[i]+liquid[i]);
+        const wet=edge.trail?.energy[y]>0;
+        const amount=this.material.discharge(liquid[i],1,1,wet,dt/passes,mobility);
+        if(!amount) continue;
+        liquid[i]-=amount;
         if(!edge.trail) {
-          edge.trail=new Trail(edge);
+          edge.trail=new Trail(edge,this.material);
           this.trails.push(edge.trail);
         }
-        edge.trail.inflow=amount*Math.min(1,supply/demand);
-        edge.wet=true;
+        edge.trail.inflow+=amount;
       }
     }
-    for(const lip of this.edge) if(liquid[lip.i]<=pin*.37) lip.wet=false;
     this.updateSurface();
     if(!this.trails.length) return;
     for(const trail of this.trails) {
-      trail.step(dt,this,trail.inflow);
+      trail.step(dt,this,trail.inflow,fires);
       trail.inflow=0;
     }
-    this.plate.step(dt,s);
-    this.updateSurface();
+    this.plate.step(dt,fires);
   }
 }

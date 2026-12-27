@@ -1,3 +1,5 @@
+import { mobile, irradiance } from './thermal.js';
+
 // Cross-section shared with the brass renderer, from the rim to the socket.
 export const bowl = [
   [36,8.55],[35.7,8.18],[35.5,7.55],[33,5.85],[30,4.7],
@@ -18,32 +20,86 @@ for(let i=0;i<floor.length;i++) {
   }
 }
 
-// Solid-equivalent mm³. Energy is relative to frozen wax at its melt
-// point and divided by the latent heat per mm³. Thus 0 < E < V is a
-// mixture containing E mm³ of mobile liquid. Fresh hot wax can remelt it.
+// Finite volumes on a surface. Geometry supplies the downhill gradient,
+// the adjoining material and any incident heat. Solid wax stays in its
+// cell. Only the liquid portion transports enthalpy to the next cell.
 class Film {
-  constructor(count) {
+  constructor(count,material) {
+    this.material=material;
     this.vol=new Float64Array(count);
     this.energy=new Float64Array(count);
+    this.solid=new Float64Array(count);
+    this.cold=new Float64Array(count);
   }
 
-  cool(i,dt,s,conductance) {
+  // A film can run over cold solid wax. Resolve the two temperatures
+  // separately, so mixing a drop into a thick deposit cannot freeze it
+  // instantaneously. Energy and cold are the enthalpies of the liquid
+  // and the underlying solid respectively.
+  exchange(i,dt,area,support,incident=0) {
+    const m=this.material, v=this.vol[i];
+    const frozen=this.solid[i], wet=v-frozen;
+    const air=15e-6*area;
+    const k=m.stock.k*.001*area;
+    let contact=0, T=20;
+    if(support) {
+      contact=k/(.5*(frozen || wet)/area+support.distance);
+      T=support.T;
+      if(support.volume) contact/=1+dt*contact/(support.volume*m.solidCp*m.fusion);
+    }
+    let cold=this.cold[i], energy=this.energy[i], returned, liquid;
+    if(frozen && wet) {
+      // The interface is at the melting point. Heat arrives from the
+      // mobile layer and leaves through the colder solid. Their
+      // difference pays the latent heat of the moving front.
+      const coverage=Math.min(1,diameter(wet)/area);
+      const intoFront=2*k*area*coverage**2/wet;
+      const intoSolid=2*k*area*coverage/frozen;
+      const exposed=air*(1-coverage);
+      const melt=m.stock.melt;
+      energy=m.exchange(wet,energy,dt,air*coverage+intoFront,
+        (air*20+incident)*coverage+intoFront*melt);
+      cold=m.exchange(frozen,cold,dt,exposed+contact+intoSolid,
+        exposed*20+incident*(1-coverage)+contact*T+intoSolid*melt);
+      const inner=m.temperature(cold/frozen);
+      returned=dt*contact*(inner-T)/m.fusion;
+      // Recover the phase change from the net boundary heat. This
+      // avoids subtracting large fluxes when either layer is very thin.
+      const outer=m.temperature(energy/wet);
+      const surface=inner+(outer-inner)*coverage;
+      const total=this.cold[i]+this.energy[i]+dt*(incident+air*(20-surface))/m.fusion-returned;
+      const sensible=Math.max(0,energy-wet);
+      cold=Math.min(0,cold);
+      energy=total-cold;
+      liquid=mobile(v,energy-sensible);
+      if(liquid===0 || liquid===v) {
+        liquid=mobile(v,total);
+        cold=Math.min(0,total);
+        energy=Math.max(0,total);
+      }
+    } else {
+      const e=m.exchange(v,cold+energy,dt,air+contact,air*20+contact*T+incident);
+      returned=dt*contact*(m.temperature(e/v)-T)/m.fusion;
+      liquid=mobile(v,e);
+      cold=Math.min(0,e);
+      energy=Math.max(0,e);
+    }
+    // Freeze at the interface or transfer melted substrate back to
+    // the mobile layer, including any remaining sensible heat.
+    this.solid[i]=v-liquid;
+    this.energy[i]=energy;
+    this.cold[i]=cold;
+    return returned;
+  }
+
+  flow(i,to,j,dt,slope,width) {
     const v=this.vol[i], e=this.energy[i];
-    if(e<=0) return;
-    // The frozen layer insulates the mobile film from the colder
-    // substrate. Resolve heat loss through both resistances in series.
-    const frozen=Math.max(0,v-e);
-    const resistance=1/conductance+frozen*.001/s.k;
-    const temperature=s.melt+s.latent*Math.max(0,e-v)/(s.liquidCp*v);
-    const loss=dt*(temperature-20)*1e3/(resistance*s.density*s.latent);
-    this.energy[i]=Math.max(0,e-loss);
-  }
-
-  move(i,to,j,amount) {
-    // Emptying a cell transfers its entire heat content, including
-    // superheat. Leaving a rounding residual here can heat an empty cell.
-    const heat=amount===this.vol[i] ? this.energy[i]
-      : amount*Math.max(1,this.energy[i]/this.vol[i]);
+    const liquid=v-this.solid[i];
+    if(!liquid) return;
+    const m=this.material;
+    const speed=m.mobility(m.temperature(e/liquid));
+    const amount=m.discharge(liquid,Math.min(width,diameter(liquid)),slope,to.energy[j]>0,dt,speed);
+    const heat=amount*e/liquid;
     this.vol[i]-=amount;
     this.energy[i]-=heat;
     to.vol[j]+=amount;
@@ -51,11 +107,12 @@ class Film {
   }
 }
 
-// A vertical 1 mm mesh per drainage path. Solid deposits remain attached
-// at their world height. Later spills at this outlet traverse the same film.
+const diameter=area=>Math.sqrt(8*area/Math.PI);
+const brass={distance:.5,T:20};
+
 export class Trail extends Film {
-  constructor({x,z,i}) {
-    super(84);
+  constructor({x,z,i},material) {
+    super(84,material);
     this.x=x;
     this.z=z;
     this.i=i;
@@ -65,39 +122,36 @@ export class Trail extends Film {
       size*(centre+Math.round(16*Math.cos(angle)));
   }
 
-  step(dt,wax,inflow) {
-    const {stock:s,surface,liquid,plate}=wax;
-    const top=Math.floor(surface[this.i]);
-    // Wax above the receding lip is returned to the melt.
-    for(let y=top+1;y<this.vol.length;y++) {
-      if(!this.vol[y]) continue;
-      liquid[this.i]+=this.vol[y];
-      this.vol[y]=this.energy[y]=0;
-    }
-    if(!inflow && !this.mobile) return;
-    const charge=1+(wax.temperature-s.melt)*s.liquidCp/s.latent;
-    // Split the inflow and advection so the falling film never skips a
-    // cell. The wall film law uses mean speed rho*g*d²/(3*viscosity).
-    const speed=s.liquid*9.81/(3*s.viscosity);
-    // Keep the fastest film below half a cell per substep. Integrate
-    // contact cooling on that same clock, even during time lapse.
-    const steps=Math.ceil(dt*speed*.21**2*2);
-    const sub=dt/steps;
+  step(dt,wax,inflow,fires) {
+    const rim=wax.surface[this.i];
+    const top=Math.floor(rim);
+    const steps=Math.ceil(dt*32), sub=dt/steps;
+    // Incoming wax meets the free surface of the deposit. Buried
+    // layers retain their mass and no longer carry the new stream.
+    const landing=Math.ceil(floor[this.outlet]+wax.plate.vol[this.outlet]);
+    const charge=this.material.liquidHeat(wax.temperature);
+    // The rim is the inlet, not the extent of the deposit. Wax left
+    // standing above it can receive radiation from the exposed flame.
+    // Bottom to top keeps each transfer to one cell per substep.
     for(let n=0;n<steps;n++) {
       this.vol[top]+=inflow/steps;
       this.energy[top]+=inflow/steps*charge;
-      this.mobile=false;
-      for(let y=4;y<=top;y++) {
-        const wet=Math.min(this.vol[y],this.energy[y]);
-        if(wet<=0) continue;
-        this.mobile=true;
-        const thickness=Math.min(.21,wet/1.6);
-        const amount=wet*speed*thickness**2*sub;
-        if(y>4) this.move(y,this,y-1,amount);
-        else this.move(y,plate,this.outlet,amount);
-        // A receding filament touches less than a full millimetre of wall.
-        const width=Math.min(1,2*Math.sqrt(2*wet/Math.PI));
-        this.cool(y,sub,s,28*width);
+      for(let y=4;y<this.vol.length;y++) {
+        if(!this.vol[y]) continue;
+        const wall=wax.wall(this.i,y);
+        const support=wall || (y<14 ? brass : null);
+        let incident=0;
+        if(y>rim) for(const f of fires) if(f.lit) {
+          const r=Math.hypot(this.x-f.hotX,this.z-f.hotZ);
+          const h=f.y+10-y;
+          incident+=f.feedback*f.intercept*r/(1.95*(r*r+h*h)**1.5);
+        }
+        const width=Math.min(1.6,diameter(this.vol[y]));
+        const heat=this.exchange(y,sub,width,support,incident*width);
+        if(wall) wax.heat[wall.j]+=heat/wall.volume;
+        if(this.energy[y]<=0) continue;
+        if(y>landing) this.flow(y,this,y-1,sub,1,1.6);
+        else this.flow(y,wax.plate,this.outlet,sub,1,1.6);
       }
     }
   }
@@ -106,27 +160,20 @@ export class Trail extends Film {
 const neighbours=[1,size,-1,-size,size+1,size-1,-size-1,1-size];
 
 export class Plate extends Film {
-  constructor() {
-    super(floor.length);
+  constructor(material) {
+    super(floor.length,material);
     this.reverse=false;
   }
 
-  step(dt,s) {
-    // Thin surface flow across the dish. The driving head includes the
-    // brass contour and all previously deposited wax, solid and liquid.
+  step(dt,fires) {
     const passes=Math.ceil(dt*8);
-    const mobility=Math.min(.45,dt/passes*18/s.viscosity);
-    const pin=.025*(s.tension/.025);
     for(let pass=0;pass<passes;pass++) {
       this.reverse=!this.reverse;
       for(let n=0;n<basin.length;n++) {
         const i=basin[this.reverse ? basin.length-1-n : n];
         if(this.energy[i]<=0) continue;
-        // Route thin incoming sheets down the steepest gradient. A
-        // fixed neighbour order otherwise sends all the available melt
-        // in one direction before it can reach a lower adjacent cell.
         const level=floor[i]+this.vol[i];
-        let low=i, slope=pin;
+        let low=i, slope=0;
         for(let k=0;k<neighbours.length;k++) {
           const j=i+neighbours[k];
           const gradient=(level-floor[j]-this.vol[j])*(k<4 ? 1 : Math.SQRT1_2);
@@ -135,9 +182,20 @@ export class Plate extends Film {
             slope=gradient;
           }
         }
-        if(low!==i) this.move(i,this,low,Math.min(this.vol[i],this.energy[i],mobility*(slope-pin)));
+        if(low!==i) this.flow(i,this,low,dt/passes,slope,1);
       }
     }
-    for(const i of basin) if(this.vol[i]>0) this.cool(i,dt,s,32);
+    for(const i of basin) {
+      if(!this.vol[i]) continue;
+      const area=Math.min(1,diameter(this.vol[i]));
+      const x=i%size-centre, z=Math.floor(i/size)-centre;
+      let incident=0;
+      for(const f of fires) if(f.lit) {
+        const h=f.y+10-floor[i]-this.vol[i];
+        const r2=(x-f.hotX)**2+(z-f.hotZ)**2;
+        incident+=irradiance(f,h,r2);
+      }
+      this.exchange(i,dt,area,brass,incident*area);
+    }
   }
 }
