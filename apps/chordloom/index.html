@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Chordloom</title>
+  <meta name="description" content="Build chord progressions by ear with style-aware suggestions, sampled piano loops, MIDI export and feedback from Claude.">
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap row">
+      <h1><img src="mark.svg" alt="" width="41" height="38">Chordloom</h1>
+      <span class="tagline">Chord progression builder</span>
+      <button class="icon" id="help" aria-label="How to use Chordloom" data-icon="help"></button>
+      <button class="outline" id="export" data-icon="download" aria-label="Export MIDI"><span>Export </span>MIDI</button>
+      <button class="dark" id="askClaude" data-icon="claude"><span>Ask Claude</span></button>
+    </div>
+  </header>
+  <main class="wrap">
+    <section aria-labelledby="title">
+      <div class="row heading">
+        <h2 id="title">Progression</h2>
+        <span id="count"></span>
+        <div class="row choices">
+          <button class="outline" id="key"><span class="muted">Key</span><b></b><i data-icon="down"></i></button>
+          <label class="outline" id="stylePicker"><span class="muted">Style</span><b></b><i data-icon="down"></i><select id="style" aria-label="Musical style"></select></label>
+        </div>
+        <div class="row actions">
+          <button id="undo" class="icon" data-icon="undo" aria-label="Undo"></button>
+          <button id="redo" class="icon" data-icon="redo" aria-label="Redo"></button>
+          <button id="clear" class="icon" data-icon="trash" aria-label="Clear progression"></button>
+        </div>
+      </div>
+      <div id="track" aria-label="Progression chords"></div>
+      <div id="edit" class="row" hidden></div>
+      <div class="row transport">
+        <button class="icon" id="start" aria-label="Play from start" data-icon="start"></button>
+        <button id="play" aria-label="Play progression" data-icon="play"></button>
+        <button class="icon" id="loop" data-icon="loop" aria-label="Loop playback" aria-pressed="true"></button>
+        <div class="tempo row">
+          <i data-icon="tempo"></i>
+          <label><input id="bpm" type="number" aria-label="Tempo in beats per minute" min="30" max="260" value="96"> BPM</label>
+          <div class="stepper"><button aria-label="Faster" data-icon="up" id="faster"></button><button aria-label="Slower" data-icon="down" id="slower"></button></div>
+        </div>
+        <label class="meter row"><b>4/4</b><i data-icon="down"></i><select id="meter" aria-label="Time signature"></select></label>
+        <span class="instrument row" data-icon="piano">Grand piano</span>
+        <button class="icon" id="mute" data-icon="volume" aria-label="Mute"></button>
+        <input id="volume" aria-label="Volume" type="range" value="72" min="0" max="100">
+      </div>
+    </section>
+    <section id="palette" aria-label="Choose chords">
+      <div class="row palette-head">
+        <nav class="row" aria-label="Chord collections">
+          <button data-tab="next" data-icon="route">Next chords</button>
+          <button data-tab="key" data-icon="scale">In key</button>
+          <button data-tab="all" data-icon="library">Chord library</button>
+        </nav>
+        <div id="hint" class="row" aria-live="polite"></div>
+      </div>
+      <div class="row filters" hidden>
+        <label class="outline search" data-icon="search"><input type="search" aria-label="Search chord symbols" placeholder="Search chords…"></label>
+        <label class="outline"><b></b><i data-icon="down"></i><select id="root" aria-label="Root note"></select></label>
+        <label class="outline"><b></b><i data-icon="down"></i><select id="family" aria-label="Chord family"></select></label>
+        <span id="matches"></span>
+      </div>
+      <div id="grid"></div>
+      <button class="outline" id="more" hidden>Show more chords</button>
+    </section>
+  </main>
+  <dialog id="modal" aria-labelledby="modalTitle">
+    <div class="row"><h2 id="modalTitle"></h2><button class="icon" data-icon="x" aria-label="Close" id="close"></button></div>
+    <div id="body"></div>
+  </dialog>
+  <div id="notice" role="status" hidden></div>
+</body>
+</html>
