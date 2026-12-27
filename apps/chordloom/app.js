@@ -1,3 +1,4 @@
+import { splitLines, analyze } from './lines.js';
 import { landscape, voiceTrace, transition } from './landscape.js';
 import { lockMotion } from './flow.js';
 import {
@@ -174,7 +175,7 @@ function change(transform, i = cursor, j = extent, k) {
   point(i, j, k);
   replacing = keepReplacement;
   store();
-  render(true);
+  render();
 }
 function historyStep(from, to) {
   if (!from.length) return;
@@ -186,7 +187,7 @@ function historyStep(from, to) {
   point(old.cursor, old.extent, old.pendingKey);
   replacing = old.replacing;
   store();
-  render(true);
+  render();
 }
 function halt() {
   stop();
@@ -236,6 +237,7 @@ function transport(from = 0, until = state.list.length, context = false, once = 
         const el =
           index === -1 ? ($('.tile[aria-pressed=true]') ?? $('#voice')) : $('.clip[data-i="' + index + '"]');
         el.classList.add('playing');
+        if (index !== -1) reveal(el);
         const link = index === -1 ? $('#map [data-trial]') : $('#map [data-jump="' + index + '"]');
         link?.classList.add('sounding');
         reveal(link);
@@ -260,13 +262,13 @@ function volume(n) {
   if (n) lastVolume = n;
 }
 
-function render(scroll = false) {
+function render() {
   $('#tempo b').textContent = state.bpm;
   $('#meter').textContent = state.meter + '/4';
   $('#loop').ariaPressed = state.loop;
   $('#style b').textContent = state.style;
-  $('#mood b').textContent = state.mood;
-  $('#return b').textContent = 'Return · ' + state.bars + (state.bars === 1 ? ' bar' : ' bars');
+  for (const el of all('[data-mood]')) el.ariaPressed = el.dataset.mood === state.mood;
+  $('#return b').textContent = state.bars + (state.bars === 1 ? ' bar' : ' bars') + ' / line';
   $('#key b').textContent = keyName(key());
   $('#count').textContent =
     state.list.length + ' chord' + (state.list.length === 1 ? '' : 's') + ' · ' + beats(total(state.list));
@@ -280,28 +282,37 @@ function render(scroll = false) {
   drawLane();
   renderGrid();
   renderFocus();
-  if (scroll || gap()) reveal($('.clip.focus'));
+  reveal($('.clip.focus'));
+  drawBridge();
 }
 function reveal(el) {
   if (!el || !el.offsetWidth) return;
-  const track = el.closest('#track,#map');
+  const track = el.closest('.linePath,#map');
+  const row = el.closest('.scoreLine');
+  if (row) {
+    const panel = $('#track'),
+      bounds = panel.getBoundingClientRect(),
+      rect = row.getBoundingClientRect();
+    if (rect.top < bounds.top) panel.scrollTop += rect.top - bounds.top;
+    else if (rect.bottom > bounds.bottom) panel.scrollTop += rect.bottom - bounds.bottom;
+  }
   const box = el.getBoundingClientRect(),
     view = track.getBoundingClientRect();
   if (box.left < view.left) track.scrollLeft += box.left - view.left - 2;
   else if (box.right > view.right) track.scrollLeft += box.right - view.right + 2;
 }
-function clip(c, i) {
+function clip(c, i, part, warning) {
   const focus = i === branch() - 1;
   const chosen = !gap() && i >= start() && i < end();
   const changed = c.k !== (state.list[i - 1]?.k ?? state.key);
   return `<div class="clip ${chosen ? 'selected' : ''} ${focus ? 'focus' : ''}" data-i="${i}" style="--tone:${color(c)};--length:${Math.min(12, c.beats)}">
-    <div class="row meta"><button class="ruler" aria-label="Play from chord ${i + 1}">${String(i + 1).padStart(2, '0')}</button>
+    <div class="row meta">${warning ? '<span class="flag" aria-label="Check this chord">' + icon('warning') + '</span>' : ''}<button class="ruler" aria-label="Play from chord ${i + 1}">${String(i + 1).padStart(2, '0')}</button>
       <button class="menu" aria-label="Edit chord ${i + 1}">${icon('more')}</button></div>
     <button class="listen" aria-label="Select and hear ${symbol(c)}">
       <small>${roman(c)}</small><strong class="symbol">${label(c)}</strong>
       <span>${changed ? keyName(c.k) : notes(c).join(' ')}</span>
     </button>
-    <div class="row timing"><button class="duration" aria-label="Change length of ${symbol(c)}">${beats(c.beats)}</button>
+    <div class="row timing"><button class="duration" aria-label="Change length of ${symbol(c)}">${part.continues ? beats(part.duration) + ' +' : beats(c.beats)}</button>
     <button class="resize" aria-label="Drag to change beats">${icon('grip')}</button></div>
     <button class="splice" aria-label="Insert before ${symbol(c)}">${icon('add')}</button></div>`;
 }
@@ -313,15 +324,18 @@ function drawMap(trial = preview, scroll = false) {
   if (trial) seq.splice(at, n, { c: trial, i: n ? at : null, trial: true });
   const widths = seq.map(({ c, trial }) =>
     Math.max(
-      46,
-      Math.min(100, 15 * c.beats),
-      13 + symbol(c).length * 7 + (trial && n ? symbol(destination()).length * 7 + 18 : 0),
+      30,
+      Math.min(88, 13 * c.beats),
+      trial ? 13 + symbol(c).length * 7 + (n ? symbol(destination()).length * 7 + 18 : 0) : 0,
     ),
   );
   const row = seq
     .map(({ c, i, trial }, j) => {
       const orig = trial && n ? '<s>' + symbol(destination()) + '</s>' : '';
-      const jump = i === null ? 'disabled' : 'data-jump="' + i + '"';
+      const jump =
+        i === null
+          ? 'disabled'
+          : 'data-jump="' + i + '" aria-label="Chord ' + (i + 1) + ' · ' + symbol(c) + '"';
       const extra = trial ? 'data-trial' : i === at && n ? 'data-next' : '';
       return (
         '<button ' +
@@ -335,8 +349,7 @@ function drawMap(trial = preview, scroll = false) {
         ';width:' +
         widths[j] +
         'px">' +
-        orig +
-        symbol(c) +
+        (trial ? orig + symbol(c) : '') +
         '</button>'
       );
     })
@@ -352,17 +365,168 @@ function drawMap(trial = preview, scroll = false) {
     reveal(map.querySelector('[data-trial],[data-next]'));
   }
 }
+let score = [],
+  reportTimer;
+function lineHtml(line, capacity) {
+  const full = line.used === capacity;
+  const report = full ? analyze(line, state.list, state.loop, state.meter) : null;
+  line.report = report;
+  const warnings = report?.warnings ?? [];
+  const badge = full
+    ? '<button class="lineBadge ' +
+      (warnings.length ? 'warn' : '') +
+      '" data-report="' +
+      line.index +
+      '">' +
+      (warnings.length ? '<b>' + icon('warning') + ' ' + warnings.length + '</b>' : icon('check')) +
+      report.label +
+      icon('help') +
+      '</button>'
+    : '<span>' + beats(line.used) + ' / ' + capacity + '</span>';
+  const path = line.parts
+    .map((part) => {
+      const { index, c, duration, carry } = part;
+      if (carry)
+        return (
+          '<button class="tie" data-tie="' +
+          index +
+          '" style="--tone:' +
+          color(c) +
+          '"><b>' +
+          symbol(c) +
+          '</b><small>Held · ' +
+          beats(duration) +
+          '</small></button>'
+        );
+      return clip(
+        c,
+        index,
+        part,
+        warnings.some((w) => w.index === index),
+      );
+    })
+    .join('');
+  return (
+    '<section class="scoreLine ' +
+    (full ? 'complete' : '') +
+    '" data-line="' +
+    line.index +
+    '"><div class="lineHead"><b>Line ' +
+    String(line.index + 1).padStart(2, '0') +
+    '</b><span class="rule"></span>' +
+    badge +
+    '</div><div class="linePath">' +
+    path +
+    '</div></section>'
+  );
+}
+function reportContent(line, compact = false) {
+  const { summary, warnings, changes } = line.report;
+  const path = line.parts.map((part) => symbol(part.c)).join(' → ');
+  const visible = compact ? warnings.slice(0, 3) : warnings;
+  return (
+    '<div class="analysis"><b>' +
+    path +
+    '</b><p>' +
+    summary +
+    '</p>' +
+    changes.map((text) => '<p>' + text + '</p>').join('') +
+    visible.map((w) => '<p class="warning">' + icon('warning') + w.text + '</p>').join('') +
+    (visible.length < warnings.length
+      ? '<p>Click the line label for all ' + warnings.length + ' warnings.</p>'
+      : '') +
+    '</div>'
+  );
+}
+function hideReport() {
+  clearTimeout(reportTimer);
+  $('#report').hidden = true;
+}
+function showReport(row) {
+  if (!row.isConnected || anchor || dragged || $('#modal').open) return;
+  const tip = $('#report'),
+    rect = row.getBoundingClientRect();
+  const line = score[+row.dataset.line];
+  tip.innerHTML =
+    '<strong>Line ' + (line.index + 1) + ' · ' + line.report.label + '</strong>' + reportContent(line, true);
+  tip.hidden = false;
+  const x =
+    rect.right + 12 + tip.offsetWidth <= innerWidth
+      ? rect.right + 12
+      : Math.max(8, innerWidth - tip.offsetWidth - 10);
+  tip.style.left = x + 'px';
+  tip.style.top = Math.max(8, Math.min(innerHeight - tip.offsetHeight - 8, rect.top)) + 'px';
+}
+$('#track').addEventListener('pointerover', (e) => {
+  const row = e.target.closest('.scoreLine.complete');
+  if (!row || e.pointerType === 'touch' || row.contains(e.relatedTarget)) return;
+  hideReport();
+  reportTimer = setTimeout(() => showReport(row), 350);
+});
+$('#track').addEventListener('pointerout', (e) => {
+  const row = e.target.closest('.scoreLine.complete');
+  if (row && !row.contains(e.relatedTarget)) hideReport();
+});
+document.addEventListener('pointerdown', hideReport);
+document.addEventListener('keydown', hideReport);
+function drawBridge() {
+  const bridge = $('#bridge'),
+    source = $('.clip.focus .listen');
+  bridge.innerHTML = '';
+  if (!source || $('#fork').hidden || innerWidth <= 680) return;
+  const box = $('#origin').getBoundingClientRect(),
+    target = source.getBoundingClientRect();
+  const x = target.right - box.left + 3,
+    y = target.top - box.top + target.height / 2,
+    w = box.width,
+    h = box.height;
+  if (y < 0 || y > h || x > w) return;
+  const bend = source.closest('.clip').nextElementSibling ? target.height / 2 + 18 : 0;
+  bridge.innerHTML =
+    '<path d="M' +
+    x +
+    ' ' +
+    y +
+    ' Q' +
+    (x + 18) +
+    ' ' +
+    (y + bend) +
+    ' ' +
+    (x + w - 15) / 2 +
+    ' ' +
+    (y + bend) +
+    ' T' +
+    (w - 14) +
+    ' ' +
+    (y + bend) +
+    ' Q' +
+    w +
+    ' ' +
+    (y + bend) +
+    ' ' +
+    w +
+    ' ' +
+    h / 2 +
+    '"/>';
+}
+$('#track').addEventListener(
+  'scroll',
+  () => {
+    drawBridge();
+    hideReport();
+  },
+  true,
+);
 function drawLane() {
-  const empty = !branch();
+  const empty = !state.list.length;
   $('#intro').hidden = !empty;
-  $('#intro h2').innerHTML = state.list.length
-    ? replacing
-      ? 'Try another<br>first chord'
-      : 'Insert at<br>the start'
-    : 'Choose your<br>first chord';
+
   $('#track').hidden = empty;
-  $('#lane').innerHTML = state.list.map(clip).join('');
-  if (!empty) $('#track').scrollLeft = $('#track').scrollWidth;
+  hideReport();
+  const capacity = state.meter * state.bars;
+  score = splitLines(state.list, capacity);
+  $('#lane').innerHTML = score.map((line) => lineHtml(line, capacity)).join('');
+  if (!empty) reveal($('.clip.focus'));
   const status = $('#context');
   if (gap()) status.innerHTML = '';
   else
@@ -388,7 +552,7 @@ $('#resume').onclick = () => {
   state = structuredClone(savedWork);
   past.length = future.length = 0;
   point(state.list.length);
-  render(true);
+  render();
 };
 function library(k) {
   const query = strip($('#query').value);
@@ -488,6 +652,7 @@ function layout() {
     tile.ariaLabel =
       [symbol(c), tag, c.hint, c.why].join(', ') + (recommended ? ' Suggested for this phrase.' : '');
     tile.dataset.group = c.group;
+    tile.classList.toggle('ending', !!c.ending);
     tile.classList.toggle('best', recommended);
     paths[i].setAttribute('stroke', color(c));
     paths[i].classList.toggle('lit', same(c, preview));
@@ -496,16 +661,11 @@ function layout() {
 }
 function updateProgress(trial) {
   const { bar, offset, left, duration, home, phase } = phrase();
-  const target = home ? symbol(home) : 'the return';
+  const target = home ? symbol(home) : 'the start';
   const complete = phase === 'return' && !trial && branch() === state.list.length;
-  const label =
-    phase === 'return'
-      ? 'Return to ' + target
-      : duration > left
-        ? beats(left) + ' to return · shorten by ' + beats(duration - left)
-        : beats(left) + ' to ' + target;
+  const label = phase === 'return' ? 'New line · opening ' + target : beats(left) + ' left in this line';
   $('#place').textContent = complete
-    ? state.bars + (state.bars === 1 ? ' bar' : ' bars') + ' complete · Return to ' + target
+    ? 'Line ' + score.length + ' complete · ' + score.at(-1).report.label
     : 'Bar ' + bar + ' of ' + state.bars + ' · ' + label;
   $('#measure').innerHTML = range(state.bars)
     .map((i) => {
@@ -518,10 +678,29 @@ function guidance() {
   const { phase, home, left, duration } = phrase();
   const best = candidates.find((c) => c.fit === 1) ?? candidates[0];
   const tryIt = 'Try ' + symbol(best) + ' to ' + best.hint[0].toLowerCase() + best.hint.slice(1) + '.';
-  if (duration > left)
-    return 'This chord goes past the return. Set its length to ' + beats(left) + ' to land on time.';
+  if (duration > left) {
+    if (phase === 'close' && !destination() && !preview)
+      return (
+        'Choose an ending to fit the last ' + beats(left) + ', or let another chord ring into the next line.'
+      );
+    return 'This chord continues into the next line. Set it to ' + beats(left) + ' to finish here.';
+  }
+  if (phase === 'close') {
+    const resolve = candidates.find((c) => c.landing) ?? best;
+    const turn = candidates.find((c) => c.turnaround);
+    return (
+      'Closing bar · Resolve on ' +
+      symbol(resolve) +
+      (turn
+        ? ' or use ' + symbol(turn) + ' to lead into ' + symbol(state.list[branch() + span()] ?? home)
+        : ' for a settled ending') +
+      '.'
+    );
+  }
   const right = state.list[branch() + span()];
   if (right) return 'Listen for the change into ' + symbol(right) + '. ' + tryIt;
+  if (phase === 'return' && best.resolution)
+    return 'Resolve the last line on ' + symbol(best) + ' or take the new line in a different direction.';
   if (phase === 'return')
     return branch() === state.list.length
       ? 'Your phrase is complete. Play it back or start the next phrase on ' + symbol(home) + '.'
@@ -530,9 +709,8 @@ function guidance() {
     return state.mood === 'Any mood'
       ? 'Try ' + symbol(best) + ' for a familiar start, or choose a mood to shape the suggestions.'
       : moods[state.mood].description + ' Try ' + symbol(best) + ' first.';
-  if (phase === 'close')
-    return 'Lead back to ' + symbol(home) + '. Try ' + symbol(best) + ' and listen for the pull.';
-  if (phase === 'approach') return 'Leave room for the return to ' + symbol(home) + '. ' + tryIt;
+
+  if (phase === 'approach') return 'One bar left after this. ' + tryIt;
   return (
     (state.mood === 'Any mood'
       ? 'Explore a little farther from the opening.'
@@ -552,7 +730,7 @@ function routeLabel(c) {
       : left
         ? 'Next chord'
         : 'First chord';
-  const next = c ? symbol(c) : action;
+  const next = c ? symbol(c) : !old && phrase().phase === 'close' ? 'Choose an ending' : action;
   const tail = right ? (branch() + span() === state.list.length ? ' · loop to ' : ' → ') + symbol(right) : '';
   $('#branchLabel').textContent =
     (left ? symbol(left) + ' → ' : '') +
@@ -642,12 +820,14 @@ function renderFocus() {
 }
 function choose(c, forcePreview = false) {
   if (!forcePreview && same(c, preview)) return commit();
-  const size = preview?.beats ?? destination()?.beats ?? nextBeats;
+  const size =
+    preview?.beats ?? destination()?.beats ?? (c.ending ? Math.min(nextBeats, phrase().left) : nextBeats);
   halt();
   const revoice = preview?.inv || c.inv;
   preview = { ...chord(branchKey(), c.r, c.q, size), inv: c.inv };
-  if (revoice) layout();
-  const snippet = [origin(), preview, following()].filter(Boolean);
+  if (revoice || c.ending) layout();
+  const landing = c.landing && !state.list[branch() + span()];
+  const snippet = [origin(), preview, landing ? null : following()].filter(Boolean);
   if (forcePreview || snippet.length === 1) audition(preview);
   else play(snippet, { preview: Math.min(0.7, 60 / state.bpm) }).catch(audioFailure);
   renderFocus();
@@ -824,6 +1004,7 @@ new ResizeObserver(layout).observe(grid);
 new ResizeObserver(() => {
   reveal($('.clip.focus'));
   reveal($('#map [aria-pressed=true]'));
+  drawBridge();
 }).observe($('#track'));
 $('#rejoin').onclick = () => select((branch() + span()) % state.list.length);
 $('#views').onclick = (e) => {
@@ -1027,37 +1208,46 @@ function picker(el, title, values, currentValue, format, onchange) {
     onchange(b.dataset.value);
   });
 }
-$('#mood').onclick = () =>
-  popup(
-    $('#mood'),
-    'How should it feel?',
-    '<div class="moods">' +
-      Object.entries(moods)
-        .map(
-          ([m, v]) =>
-            '<button data-mood="' +
-            m +
-            '" aria-pressed="' +
-            (state.mood === m) +
-            '"><b>' +
-            m +
-            '</b><span>' +
-            v.description +
-            '</span></button>',
-        )
-        .join('') +
-      '</div>',
-    (b) => change((s) => (s.mood = b.dataset.mood), cursor, extent, pendingKey),
-  );
+const moodMarks = {
+  'Any mood': ['#c7bfab', '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4v16"/>'],
+  Triumphant: ['#f7c56e', '<path d="M3 6l5 5 4-8 4 8 5-5-2 11H5zM6 21h12"/>'],
+  Dark: ['#bb9aff', '<path d="M19 16A9 9 0 0 1 8 4a9 9 0 1 0 11 12Z"/><path d="M17 3v6m-3-3h6"/>'],
+  Moody: ['#88bded', '<path d="M2 8q5-5 10 0t10 0M2 13q5-5 10 0t10 0M2 18q5-5 10 0t10 0"/>'],
+  Dreamy: ['#7adaae', '<path d="M10 3q0 9 8 10-8 1-8 9 0-8-8-9 8-1 8-10ZM19 2v6m-3-3h6"/>'],
+  Bittersweet: ['#f59bb2', '<path d="M12 21 4 13C-2 6 7 0 12 7c5-7 14-1 8 6zM12 7l-2 5 4 1-2 8"/>'],
+};
+$('#mood').innerHTML = Object.entries(moodMarks)
+  .map(
+    ([m, [tone, mark]]) =>
+      '<button data-mood="' +
+      m +
+      '" aria-label="' +
+      m +
+      ' · ' +
+      moods[m].description +
+      '" style="--mood:' +
+      tone +
+      '"><svg aria-hidden="true" viewBox="0 0 24 24">' +
+      mark +
+      '</svg><span>' +
+      m +
+      '</span></button>',
+  )
+  .join('');
+$('#mood').onclick = (e) => {
+  const b = e.target.closest('[data-mood]');
+  if (b && b.dataset.mood !== state.mood)
+    change((s) => (s.mood = b.dataset.mood), cursor, extent, pendingKey);
+};
 $('#return').onclick = () =>
   popup(
     $('#return'),
-    'Return to the opening after',
+    'Bars per line',
     '<div class="picker">' +
       switches(lengths, state.bars, (n) => n + (n === 1 ? ' bar' : ' bars')) +
       '</div><p class="returnNote">Each bar holds ' +
       state.meter +
-      ' beats. This guides which chords appear. With looping on, playback repeats the chords you add.</p>',
+      ' beats. The closing bar offers a resolution or a lead-in to the next line.</p>',
     (b) => change((s) => (s.bars = +b.dataset.value), cursor, extent, pendingKey),
   );
 $('#style').onclick = () =>
@@ -1276,6 +1466,18 @@ function editor(i, part) {
 let dragged = false;
 $('#track').onclick = (e) => {
   if (dragged) return;
+  const badge = e.target.closest('[data-report]');
+  if (badge) {
+    const line = score[+badge.dataset.report];
+    return popup(
+      badge,
+      'Line ' + (line.index + 1) + ' · ' + line.report.label,
+      reportContent(line),
+      () => {},
+    );
+  }
+  const tie = e.target.closest('[data-tie]');
+  if (tie) return select(+tie.dataset.tie);
   const el = e.target.closest('.clip');
   if (!el) return;
   const i = +el.dataset.i;
@@ -1352,25 +1554,30 @@ $('#track').onpointerdown = (e) => {
     );
     return;
   }
-  const nodes = all('.clip').slice(0, branch());
+  const nodes = all('.clip');
   let drop = i;
   drag(
     el.querySelector('.listen'),
     e,
     (event) => {
-      const tr = $('#track'),
-        bounds = tr.getBoundingClientRect();
+      const panel = $('#track'),
+        area = panel.getBoundingClientRect();
+      if (event.clientY < area.top + 22) panel.scrollTop -= 14;
+      if (event.clientY > area.bottom - 22) panel.scrollTop += 14;
+      const rows = all('.linePath');
+      const tr = rows.find((row) => event.clientY <= row.getBoundingClientRect().bottom) ?? rows.at(-1);
+      const bounds = tr.getBoundingClientRect();
       if (event.clientX < bounds.left + 24) tr.scrollLeft -= 15;
       if (event.clientX > bounds.right - 24) tr.scrollLeft += 15;
       el.classList.add('dragging');
       for (const item of nodes) item.classList.remove('after', 'before');
-      drop = nodes.findIndex(
+      const targets = [...tr.querySelectorAll('.clip')];
+      if (!targets.length) return;
+      const right = targets.find(
         (node) => event.clientX < node.getBoundingClientRect().left + node.offsetWidth / 2,
       );
-      if (drop < 0) {
-        drop = nodes.length;
-        nodes.at(-1).classList.add('after');
-      } else nodes[drop].classList.add('before');
+      drop = right ? +right.dataset.i : +targets.at(-1).dataset.i + 1;
+      (right ?? targets.at(-1)).classList.add(right ? 'before' : 'after');
     },
     () => {
       if (gap() || i < start() || i >= end()) point(i, i);
@@ -1387,7 +1594,7 @@ $('#redo').onclick = () => historyStep(future, past);
 $('#clear').onclick = () => {
   tab = 'next';
   change((s) => (s.list = []), 0, null);
-  notify('Cleared · Undo to restore');
+  notify('Progression reset · Undo to restore');
 };
 function playPhrase() {
   transport(0, state.list.length, !!preview);
@@ -1431,7 +1638,7 @@ $('#legend').onclick = () =>
     'Reading the map',
     `
 <p><b>Guided</b> · Familiar moves follow the key or common patterns in your style. Detours change the color while keeping a connection. Surprises introduce less expected notes. The star marks a strong fit for your goal. Try other directions by ear.</p>
-<p><b>Return</b> · Choose how many bars to write before coming back to your first chord. The bright part of the bar strip shows the chord you’re choosing. Adjust its beats to change how much time remains.</p>
+<p><b>Return</b> · Choose the bars per line. In the last bar, resolve on the key’s home chord or lead into another line. Hover a finished line or tap its ending label to see what to listen for. A triangle marks a change worth checking. The bright part of the bar strip shows the chord you’re choosing. Adjust its beats to change how much time remains.</p>
 <p><b>Size and line weight</b> show relative fit for the mood, style, key, phrase position and neighboring chords. These are rules of thumb based on chord patterns. They don’t represent measured probabilities.</p>
 <p><b>Function</b> places chords between home, departure and pull. Position blends a typical role with shared tones from the tonic, subdominant and dominant seventh. A chord can serve other roles in context.</p>
 <p><b>Circle of fifths</b> puts the key at twelve o’clock. Follow the spokes clockwise in perfect fifths. Thin lines lead displaced chords back to their positions.</p>
@@ -1544,7 +1751,14 @@ function hideTip() {
 document.addEventListener('pointerover', (e) => {
   hideTip();
   const el = e.target.closest('button[aria-label]');
-  if (e.pointerType === 'touch' || !el || el.matches('.listen,.pitch,.tile') || anchor || $('#modal').open)
+  if (
+    e.pointerType === 'touch' ||
+    !el ||
+    el.closest('.scoreLine.complete') ||
+    el.matches('.listen,.pitch,.tile') ||
+    anchor ||
+    $('#modal').open
+  )
     return;
   tipTimer = setTimeout(() => {
     if (!el.isConnected) return;

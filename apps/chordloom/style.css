@@ -294,7 +294,6 @@ nav.row{border:0;gap:16px;height:100%}
 }
 
 /* The phrase remains navigable while exploring a different edge. */
-.clip.focus~.clip{display:none}
 #canvas:has(.overview[hidden]) .stage{height:clamp(370px,calc(100svh - 295px),850px)}
 .sequence{width:max-content;flex:none}
 .sequence .row{gap:0}
@@ -377,7 +376,6 @@ nav.row{border:0;gap:16px;height:100%}
 /* The active chord carries the detail. The rest stay on the path as small, editable stops. */
 h1 img{width:32px;height:32px}
 .options .outline{font-size:12px;padding:0 9px;min-height:33px;gap:5px;white-space:nowrap}
-#mood{color:var(--gold);border-color:#756047;background:#2b2723}
 #return svg{color:var(--gold)}
 .clip:not(.focus) .listen>span{display:none}
 .listen small{font-size:10px}
@@ -410,10 +408,7 @@ h1 img{width:32px;height:32px}
 .guides .band{stroke:#bdb9c141;stroke-dasharray:2 4}
 #grid[data-lens=guided] [data-branch]:not(.lit){stroke-width:.9}
 #grid[data-lens=guided] [data-branch]:not(.lit) path:nth-child(2){display:none}
-.moods button{width:100%;align-items:start;flex-direction:column;text-align:left;gap:2px;padding:8px 10px}
-.moods b{font-size:14px;font-weight:550}
-.moods span,.returnNote{color:#bbbcc5;font-size:12px;font-weight:400}
-.moods [aria-pressed=true]{color:var(--gold);background:#edc68914}
+.returnNote{color:#bbbcc5;font-size:12px;font-weight:400}
 .returnNote{margin:12px 6px 3px}
 @media(max-width:1120px){
  .options .outline{padding:0 6px}
@@ -485,4 +480,140 @@ h1 img{width:32px;height:32px}
  .options i{display:none}
  .options .outline{padding-inline:2px}
  .history:has(#resume:not([hidden])){margin:0}
+}
+
+/* The key and the mood controls stay in place as the user explores. */
+.heading{height:66px;gap:10px}
+.options{gap:9px}
+.options #key{height:45px;min-width:136px;border:1px solid #e7c4868c;background:#322c22;color:var(--gold);gap:8px;padding:0 11px}
+#key small{font-size:10px;text-transform:uppercase;letter-spacing:.12em}
+#key b{font:600 18px var(--display)}
+#key i{margin-left:auto}
+#mood{gap:2px;border:1px solid #ffffff12;border-radius:9px;background:#101115;padding:3px;position:relative;padding-right:86px}
+#mood button{padding:0;min-width:31px;min-height:32px;color:var(--mood);position:static}
+#mood button>svg{display:block;color:inherit;width:18px;height:18px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7}
+#mood button[aria-pressed=true]{background:color-mix(in srgb,var(--mood) 18%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mood) 55%,transparent)}
+#mood span{display:none}
+#mood [aria-pressed=true] span{display:block;position:absolute;right:2px;width:82px;font-size:12px;pointer-events:none}
+#clear{color:#f0c4af;border:1px solid #9069567a;gap:6px;padding:0 9px;font-size:12px;margin-left:5px}
+#clear:disabled{opacity:.6}
+#clear svg{width:15px}
+#clear:hover:not(:disabled){background:#39241f}
+#return>svg{display:none}
+#grid[data-lens=guided] .tile.ending small{color:var(--gold)}
+#grid[data-lens=guided] .tile.ending.best small{background:#49391e;border:1px solid #91703b;padding:2px 6px}
+#grid[data-lens=guided]:has(.ending) .tier0{fill:var(--gold)}
+/* One row per musical line. Each has its own overflow for dense subdivisions. */
+.stage{grid-template-rows:minmax(0,1fr)}
+#origin{min-height:0;grid-template-rows:minmax(0,1fr);padding:0 18px 0 12px}
+#origin:has(#context:not(:empty)){padding-bottom:34px}
+#context{top:auto;bottom:0;right:18px}
+#track{width:100%;height:100%;min-height:0;mask:none;overflow:auto;margin:0;padding:0}
+#lane{width:100%;min-height:100%;display:flex;align-items:stretch;flex-direction:column;justify-content:safe center;gap:7px;padding:0}
+.scoreLine{width:100%;min-width:0;flex:none;padding:2px 4px;border:1px solid transparent;border-radius:8px}
+.scoreLine.complete{background:#1b1d2261;border-color:#ffffff13}
+.scoreLine.complete:hover,.scoreLine.complete:focus-within{background:#22242bbd;border-color:#ffffff30}
+.lineHead{display:flex;align-items:center;gap:9px;padding:0 5px;font-size:11px;color:var(--dim);min-height:28px}
+.lineHead>b{font:550 11px var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.lineHead .rule{height:1px;flex:1;background:#ffffff16}
+.lineHead .lineBadge{min-height:27px;font-size:12px;color:#85ceb7;padding:0 3px;gap:5px}
+.lineBadge svg{width:13px}
+.lineBadge.warn,.flag,.warning{color:#efb682}
+.lineBadge.warn b{font:600 12px var(--display)}
+.linePath{width:100%;display:flex;position:relative;align-items:center;justify-content:safe center;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#555965 transparent;isolation:isolate;padding:0 5px 4px}
+.linePath .clip{flex:none}
+.linePath .clip+.clip:before{left:calc(-16px - 1.25px * var(--length));width:calc(32px + 2px * var(--length))}
+.linePath .clip.focus{--d:clamp(66px,5.7vw,85px)}
+.linePath .clip:not(.focus){--d:clamp(49px,4vw,63px)}
+.clip .meta .flag{font-size:12px;position:absolute;top:7px;right:0;line-height:1;pointer-events:none}
+.tie{flex:none;flex-direction:column;font-size:13px;color:var(--tone);border:1px dashed var(--tone);gap:4px;margin:0 5px}
+.tie small{font-size:10px}
+#bridge{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:#dfb777ac;stroke-width:1.15;pointer-events:none;overflow:visible}
+#fork:before{display:none}
+#report{box-sizing:border-box;position:fixed;z-index:9;pointer-events:none;width:min(340px,94vw);padding:17px;border-radius:12px;background:#202228fa;box-shadow:0 18px 54px #000a;border:1px solid #55555e;max-height:calc(100svh - 18px);overflow:hidden}
+#report strong{font-size:15px;font-weight:550}
+.analysis{font-size:13px;line-height:1.42;color:#c5c8d0;display:grid;gap:8px;margin:6px 0 2px}
+.analysis b{font:500 13px var(--display);color:#e6d0ab}
+.analysis .warning{border-top:1px solid #ffffff18;padding-top:7px}
+#popup .analysis{padding:0 6px 4px}
+@media(max-width:1250px){
+ .options{gap:5px}
+ .heading{gap:5px}
+ nav.row{gap:10px}
+ .history{gap:0;padding-left:4px}
+ .history button{min-width:28px;padding:0 4px}
+ .options #key{min-width:115px;padding:0 7px;gap:4px}
+ #mood button{min-width:28px}
+ #key b{font-size:16px}
+ nav button>svg{display:none}
+ #search svg{display:block}
+}
+@media(max-width:1080px){
+ .heading{height:auto;flex-wrap:wrap;padding-top:8px}
+ .options{width:100%;gap:9px}
+ #mood{margin-left:auto;order:5}
+ .history{padding:0;border:none}
+ nav.row{height:36px;width:auto}
+ nav button>svg{display:block}
+ .stage{height:clamp(365px,calc(100svh - 412px),680px)}
+ #canvas:has(.overview[hidden]) .stage{height:clamp(365px,calc(100svh - 342px),740px)}
+}
+@media(max-width:930px){
+ #origin{padding:0 10px 0 4px}
+ .linePath .clip:not(.focus){--d:44px}
+ .linePath .clip{width:calc(var(--d) + 13px)}
+ .linePath .clip .meta button{min-width:21px}
+ .linePath .timing .duration{font-size:10px}
+ .linePath .clip .meta .flag{right:-2px}
+}
+@media(max-width:680px){
+ .options{flex-wrap:wrap;gap:5px}
+ .options #key{height:39px;min-width:101px;gap:3px;padding:0 5px}
+ #key b{font-size:15px}
+ #key small{font-size:9px}
+ #mood{margin:0;width:100%;justify-content:space-around}
+ #mood button{flex:1}
+ .heading{gap:3px}
+ nav.row{gap:6px;height:31px}
+ nav button>svg,.history #clear svg{display:none}
+ #clear{min-width:38px;font-size:11px;margin:0;padding:0 5px;min-height:28px}
+ .history button{min-width:22px;padding:0 2px}
+ .history button svg{width:14px}
+ .stage:has(#track:not([hidden])){display:flex;flex-direction:column;padding:0 4px 6px;height:auto;gap:9px}
+ #origin:has(#track:not([hidden])){padding:0 3px;display:block}
+ #origin:has(#track:not([hidden])) #context{position:static;flex-wrap:nowrap;width:auto;justify-content:center}
+ #origin:has(#track:not([hidden])) #context button{width:30px}
+ #track{max-height:235px;height:auto}
+ #lane{gap:5px}
+ .linePath{justify-content:safe center;gap:4px}
+ .linePath .clip:not(.focus){--d:48px}
+ .linePath .clip.focus{--d:55px}
+ .linePath .clip .meta,.linePath .clip .timing{height:23px}
+ .linePath .clip .listen .symbol{font-size:16px}
+ .linePath .clip .listen:has(sub) .symbol{font-size:13px}
+ .stage:has(#track:not([hidden])) #palette{height:clamp(320px,40svh,440px);flex:none}
+ .stage:has(#track:not([hidden])) #fork{display:none}
+ .stage:has(#track:not([hidden])) #grid[data-lens=guided] .tile small{max-width:28vw}
+ .stage:has(#track[hidden]) #origin{padding:0}
+ #report{display:none}
+}
+.lineBadge.warn b{display:flex;align-items:center;gap:3px}
+.flag svg,.warning svg,.lineBadge.warn b svg{width:14px;height:14px;vertical-align:-2px;display:inline-block;stroke-width:2}
+.clip .meta .flag{top:calc(50% + 13px);right:2px;background:#25211e;border-radius:50%;padding:2px;z-index:1}
+.clip:has(.flag) .meta{opacity:1}
+.warning svg{margin-right:5px}
+/* The thin overview is a clickable voice trace. Chord names live on the lines. */
+.overview{height:50px}
+.sequence{position:relative}
+.sequence .row{position:relative;height:35px}
+.sequence .trace{position:absolute;inset:0}
+#map .sequence button{height:100%;min-height:0;border:0;border-bottom:2px solid color-mix(in srgb,var(--tone) 60%,transparent);background:transparent;box-shadow:inset -1px 0 #16171b;border-radius:0}
+#map .sequence button:is(:hover,:focus-visible,.sounding,[aria-pressed=true]){background:color-mix(in srgb,var(--tone) 18%,transparent);border-bottom-color:var(--tone)}
+#map .sequence button[data-trial]{background:#2e231bda;border-bottom:2px dashed var(--gold)}
+#map .sequence button.sounding{box-shadow:inset 0 0 0 1px var(--tone)}
+@media(max-width:840px){.overview:has(#compare:not([hidden])){height:68px}}
+@media(max-width:680px){
+ #track{max-height:286px}
+ .overview{height:42px}
+ .heading:has(#resume:not([hidden])) nav.row{gap:3px}
 }

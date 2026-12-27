@@ -103,7 +103,7 @@ export function tonic(k) {
   return (k >= 12 && [1, 6, 8].includes(k % 12) ? sharp : names)[k % 12];
 }
 export const keyName = (k) => tonic(k) + (k < 12 ? ' Major' : ' Minor');
-const scale = (k) => (k < 12 ? major : minor);
+export const scale = (k) => (k < 12 ? major : minor);
 export function rootName(r, k) {
   const step = scale(k).indexOf(mod(r - k));
   if (step >= 0) return spell((letters.indexOf(tonic(k)[0]) + step) % 7, r);
@@ -246,7 +246,7 @@ export function position(list, index, meter, bars, duration) {
     ? 'start'
     : boundary
       ? 'return'
-      : duration >= left
+      : duration >= left || left <= meter
         ? 'close'
         : left - duration <= meter
           ? 'approach'
@@ -255,7 +255,15 @@ export function position(list, index, meter, bars, duration) {
 }
 
 const minorQuality = (c) => /^m(?!aj)/.test(c.q);
-const tones = (c) => shapes.get(c.q).tones.map((t) => mod(t.pitch + c.r));
+export const tones = (c) => shapes.get(c.q).tones.map((t) => mod(t.pitch + c.r));
+export function atHome(c) {
+  return (
+    c.r === mod(c.k) &&
+    !dominant(c) &&
+    !c.q.includes('aug') &&
+    tones(c).includes(mod(c.r + (c.k < 12 ? 4 : 3)))
+  );
+}
 const inScale = (c, k) => tones(c).every((p) => scale(k).includes(mod(p - k)));
 function describe(c, prev, next, plan, style, matched) {
   const d = mod(c.r - c.k),
@@ -462,12 +470,58 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
     add(chord(k, next.r + 5, 'm'), phase === 'close' ? 52 : 11);
     add(chord(k, next.r + 1, '7'), phase === 'close' ? 44 : 12);
   }
+  // Resolve inside the line. A chord that points back to the opening is a
+  // different ending and should never crowd the tonic out of the choices.
+  if (phase === 'close') {
+    const resolution = chord(k, k, k < 12 ? '' : 'm');
+    const returning = list[index + 1] ?? home;
+    const turnaround = chord(k, returning.r + 7, '7');
+    if (id(turnaround) === id(prev)) turnaround.q = '7sus4';
+    const soft = chord(k, k, k < 12 ? 'maj7' : 'm7');
+    const endings = [
+      [resolution, 'Resolve now', 'Land on the home chord of ' + keyName(k) + ' for a clear finish.'],
+      [
+        turnaround,
+        'Lead to ' + symbol(returning),
+        'Leave tension here so ' + symbol(returning) + ' feels like the answer.',
+      ],
+      [home, 'Return to start', 'Repeat the opening chord to tie the end of the line to its beginning.'],
+      [soft, 'Soft landing', 'Keep the home note with a softer, less final color.'],
+      [
+        chord(k, k + 5, k < 12 ? '' : 'm'),
+        'Leave it open',
+        'Pause away from home so another line feels welcome.',
+      ],
+    ];
+    let priority = 0;
+    if (list[index] && id(list[index]) === id(resolution))
+      endings[0] = [
+        soft,
+        'Resolve softly',
+        'Rest on the home note with one extra note for a gentler finish.',
+      ];
+    for (const [c, hint, why] of endings) {
+      if (priority === 3) break;
+      if (list[index] && id(c) === id(list[index])) continue;
+      add(c, 0);
+      const item = pool.get(id(c));
+      if (item.ending) continue;
+      item.ending = { hint, why, landing: c === resolution || c === soft, turnaround: c === turnaround };
+      item.score = 600 - priority++ * 130;
+      item.c = c;
+    }
+  }
   if (phase === 'approach') {
-    // Set up the chord that will pull toward the opening root.
+    // Offer a cadence in the last two slots, not only a turnaround on repeat.
+    add(chord(k, k + 7, '7'), 240);
+    add(chord(k, k + 5, k < 12 ? '' : 'm'), 135);
     add(chord(k, home.r + 2, minorQuality(home) ? 'm7♭5' : jazzy ? 'm7' : 'm'), 94);
     add(chord(k, home.r + 5, minorQuality(home) ? 'm' : jazzy ? 'maj7' : ''), 71);
   }
   if (phase === 'return') {
+    // After an open line, also offer the tonic as the next downbeat.
+    const resolve = chord(k, k, k < 12 ? '' : 'm');
+    add(resolve, !atHome(prev) ? 560 : 230, true);
     add({ ...home, k }, 500, true);
     pool.get(id(home)).c = { ...home, k };
   }
@@ -484,6 +538,11 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
     if (resolve) item.score += 60;
     if (landing) item.score += dominant(c) ? 40 : 15;
     if (prev && prev.k !== k && (!d || inScale(c, prev.k))) item.score += 24;
+    if (item.ending) {
+      item.group = 0;
+      item.reason = item.ending;
+      continue;
+    }
     if (list[index] && id(c) === id(list[index])) continue;
     const repeat = prev && id(c) === id(prev);
     const pull = landing && dominant(c);
@@ -496,6 +555,24 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
     item.group = natural ? 0 : gentle ? 1 : 2;
     if (repeat && style !== 'Blues' && phase !== 'return' && !(pinned && id(c) === id(pinned))) continue;
     item.reason = describe(c, prev, next, plan, style, item.matched);
+    if (phase === 'return' && d === 0 && c.q === (k < 12 ? '' : 'm') && !atHome(prev)) {
+      item.reason = {
+        resolution: true,
+        hint: 'Resolve now',
+        why:
+          'Let ' + symbol(prev) + ' settle on the home chord of ' + keyName(k) + ' as the new line begins.',
+      };
+    }
+    if (phase === 'approach' && d === 7 && c.q === '7') {
+      item.group = 0;
+      item.reason = {
+        hint: 'Set up the ending',
+        why:
+          'Build tension here, then resolve to ' +
+          symbol(chord(k, k, k < 12 ? '' : 'm')) +
+          ' in the last bar.',
+      };
+    }
   }
   const sorted = [...pool.values()].filter((x) => x.reason).sort((a, b) => b.score - a.score);
   // Pick distinct moves within each family. Prefer a new root or a different
@@ -507,7 +584,12 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
         top = -Infinity;
       for (const item of sorted) {
         if (group === 1 ? item.group === 2 : item.group !== group) continue;
-        if (picked.some((p) => p.item === item || (p.group === group && p.item.c.r === item.c.r))) continue;
+        if (
+          picked.some(
+            (p) => p.item === item || (!item.ending && p.group === group && p.item.c.r === item.c.r),
+          )
+        )
+          continue;
         let value = item.score;
         if (group === 1 && item.group === 1) value += 35;
         if (picked.some((p) => p.item.c.r === item.c.r)) value -= 33;
@@ -537,6 +619,7 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
     ...item.c,
     ...item.reason,
     group,
+    ending: !!item.ending,
     fit: Math.max(0, item.score) / best,
   }));
 }

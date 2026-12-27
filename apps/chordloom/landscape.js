@@ -141,8 +141,9 @@ export function landscape(list, lens, from, k, w, h, exitX) {
     [0.75, 0.2],
     [0.75, 0.8],
   ].map(([x, y]) => [w * x, h * y]);
+  const tiers = list.some((c) => c.ending) ? ['Endings', 'Detour', 'Surprise'] : familiesOfMoves;
   if (lens === 'guided') {
-    for (const [j, title] of familiesOfMoves.entries()) {
+    for (const [j, title] of tiers.entries()) {
       const x = w * [0.17, 0.505, 0.836][j];
       guide += text(x, 15, title.toUpperCase(), 'tier tier' + j);
       guide +=
@@ -227,7 +228,7 @@ export function landscape(list, lens, from, k, w, h, exitX) {
       const spread = Math.min(h * 0.31, 166);
       tx = w * ([0.17, 0.505, 0.836][group] + (0.55 - dy * dy) * (small ? 0.043 : 0.087));
       ty = cy + spread * dy + (group === 1 ? -h * 0.042 : group === 0 ? h * 0.025 : 0);
-      tag = familiesOfMoves[group];
+      tag = tiers[group];
     } else if (lens === 'function') {
       const weights = exemplars.map(
         (example, j) => (functionIndex === j ? 11 : 0) + motion(example, c).common,

@@ -35,16 +35,16 @@
   <main class="wrap">
     <div class="row heading">
       <div class="row options">
-        <button class="outline" id="mood"><b></b><i data-icon="down"></i></button>
-        <button class="outline" id="key" data-icon="key"><b></b><i data-icon="down"></i></button>
+        <button class="outline" id="key"><small>Key</small><b></b><i data-icon="down"></i></button>
         <button class="outline" id="style" data-icon="style"><b></b><i data-icon="down"></i></button>
+        <div id="mood" class="row" role="group" aria-label="Mood"></div>
         <button class="outline" id="return" data-icon="loop"><b></b><i data-icon="down"></i></button>
       </div>
       <div class="row history">
         <button id="resume" hidden>Resume</button>
         <button id="undo" data-icon="undo" aria-label="Undo"></button>
         <button id="redo" data-icon="redo" aria-label="Redo"></button>
-        <button id="clear" data-icon="trash" aria-label="Clear progression"></button>
+        <button id="clear" aria-label="Reset progression"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 1 7"/></svg>Reset</button>
       </div>
       <nav class="row" aria-label="Chord collection">
         <button data-tab="next" data-icon="route">Chord cloud</button>
@@ -82,6 +82,7 @@
             <h2>Choose your<br>first chord</h2>
             <p>Click to listen. Click again to lock it in.</p>
           </div>
+          <svg id="bridge" aria-hidden="true"></svg>
           <div id="track" aria-label="Your chords"><div id="lane"></div></div>
           <div class="row" id="context"></div>
         </div>
@@ -105,6 +106,7 @@
     </section>
   </main>
   <div id="popup" role="dialog" hidden></div>
+  <aside id="report" hidden role="tooltip"></aside>
   <div id="tip" role="tooltip" hidden></div>
   <dialog id="modal" aria-labelledby="modalTitle">
     <div class="row"><h2 id="modalTitle"></h2><button data-icon="x" aria-label="Close" id="close"></button></div>
