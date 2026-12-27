@@ -20,6 +20,8 @@ export class Wax {
     this.height = new Float64Array(plane);
     this.surface = new Float64Array(plane);
     this.liquid = new Float64Array(plane);
+    this.flux = new Float64Array(plane);
+    this.basin = new Uint16Array(plane);
     this.columns = [];
     this.edge = [];
     this.burned = this.time = 0;
@@ -60,13 +62,11 @@ export class Wax {
     // Average the surface touching the wick so exposing a new cold
     // voxel under its centre cannot abruptly chill the entire wick.
     let total=0;
-    const count=Math.min(f.intake.length,5);
-    for (let n=0; n<count; n++) {
-      const i=f.intake[n];
+    for (const i of f.contact) {
       const k=Math.max(0,Math.ceil((this.height[i]-base)/depth)-1);
       total+=this.liquid[i]>0 ? this.temperature : Math.min(this.stock.melt,this.heat[i+k*plane]);
     }
-    return total/count;
+    return total/f.contact.length;
   }
   phase(i,k) {
     if (base+depth*k >= this.height[i]) return 0;
@@ -151,12 +151,17 @@ export class Wax {
       const demand = f.rate*dt/density;
       let need = demand + (this.charge-this.reserves[f.id]);
       let uptake = 0;
-      for (const i of f.intake) {
-        const take = Math.min(need,liquid[i]);
-        liquid[i] -= take;
-        need -= take;
-        uptake += take;
-        if (need<=0) break;
+      // Draw evenly at equal distances from the wick. Emptying the
+      // first cell in a ring first makes the melt follow storage order.
+      for (const ring of f.rings) {
+        let supply=0;
+        for (const i of ring) supply+=liquid[i];
+        if(!supply) continue;
+        const take=Math.min(need,supply);
+        for (const i of ring) liquid[i]*=1-take/supply;
+        uptake+=take;
+        need-=take;
+        if(need<=0) break;
       }
       free -= uptake;
       const available = this.reserves[f.id]+uptake;
@@ -182,72 +187,89 @@ export class Wax {
       }
     }
 
-    // Shallow gravity flow with a no-flux solid boundary. Sweeping in
-    // alternate directions lets separate basins meet when a ridge melts.
-    const relax = Math.min(.5,dt*18/s.viscosity);
-    for (let n=0;n<5;n++) {
-      const sign = n%2===0 ? 1 : -1;
-      for (const {i} of this.columns) {
-        for (let d=sign; Math.abs(d)<=N; d*=N) {
-          const j=i+d;
-          if (!height[j]) continue;
-          const transfer = clamp((height[i]+liquid[i]-height[j]-liquid[j])*relax,-liquid[j],liquid[i]);
-          liquid[i] -= transfer;
-          liquid[j] += transfer;
-        }
-      }
-    }
-    this.updateSurface();
     this.runoff(dt);
     if (!this.hasPool) this.temperature=20;
   }
 
   intake(x,z) {
-    return this.columns.filter(c=>Math.hypot(c.x-x,c.z-z)<5)
-      .sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z)).map(c=>c.i);
+    const rings=[];
+    for(const c of this.columns) {
+      const r2=(c.x-x)**2+(c.z-z)**2;
+      if(r2<25) (rings[r2]??=[]).push(c.i);
+    }
+    return rings.filter(Boolean);
   }
 
   runoff(dt) {
-    const {stock:s,liquid,height} = this;
-    const pin = .15*s.tension/.025;
-    const lip = this.edge.reduce((a,b)=>liquid[b.i]>liquid[a.i]?b:a);
-    if (liquid[lip.i] > pin && !this.channel) {
-      // A spill only drains the connected basin above its sill.
-      const intake=[lip.i], visited=new Set(intake);
-      for(const i of intake) for (const d of neighbours) {
-        const j=i+d;
-        if(liquid[j]>0 && !visited.has(j)) {
-          visited.add(j);
-          intake.push(j);
+    const {stock:s,liquid,height,flux,basin}=this;
+    // Contact angle hysteresis lets a wet outlet flow below the depth
+    // required to start a fresh spill on a dry rim.
+    const pin=.15*s.tension/.025;
+    const viscosity=s.viscosity*.001*Math.exp(2400*(1/(273+this.temperature)-1/(296+s.melt)));
+    const mobility=s.liquid*9.81*.0016/(3*viscosity);
+    // Compute all face fluxes from the same surface before moving any
+    // liquid. Up to four neighbours can draw from each cell in a pass.
+    const passes=10, relax=Math.min(.25,dt*9/s.viscosity);
+    for(let n=0;n<passes;n++) {
+      flux.fill(0);
+      for(const {i} of this.columns) {
+        for(let d=1;d<=N;d*=N) {
+          const j=i+d;
+          if(!height[j]) continue;
+          const head=height[i]+liquid[i]-height[j]-liquid[j];
+          const transfer=clamp(head*relax,-liquid[j]*.25,liquid[i]*.25);
+          flux[i]-=transfer;
+          flux[j]+=transfer;
         }
       }
-      let trail=this.trails.find(t=>t.i===lip.i);
-      if(!trail) {
-        trail=new Trail(lip);
-        this.trails.push(trail);
+      for(const {i} of this.columns) liquid[i]+=flux[i];
+    }
+    // A connected pool can feed several outlets. Compute all demands
+    // before draining it so one channel cannot monopolise a pool.
+    basin.fill(0);
+    for(const lip of this.edge) {
+      if(basin[lip.i] || liquid[lip.i]<=(lip.wet ? pin*.37 : pin)) continue;
+      const pool=[lip.i];
+      basin[lip.i]=lip.i;
+      for(const i of pool) for(const d of neighbours) {
+        const j=i+d;
+        if(liquid[j]>0 && !basin[j]) {
+          basin[j]=lip.i;
+          pool.push(j);
+        }
       }
-      this.channel = {trail,intake};
+      const outlets=[];
+      let demand=0, sill=Infinity;
+      for(const edge of this.edge) {
+        const depth=liquid[edge.i];
+        if(basin[edge.i]!==lip.i || depth<=(edge.wet ? pin*.37 : pin)) continue;
+        const amount=mobility*Math.min(.2,depth*1.8)**3*dt;
+        sill=Math.min(sill,height[edge.i]+pin*.37);
+        demand+=amount;
+        outlets.push({edge,amount});
+      }
+      const available=i=>Math.min(liquid[i],Math.max(0,height[i]+liquid[i]-sill));
+      let supply=0;
+      for(const i of pool) supply+=available(i);
+      if(!supply) continue;
+      const fraction=Math.min(1,demand/supply);
+      for(const i of pool) liquid[i]-=fraction*available(i);
+      for(const {edge,amount} of outlets) {
+        if(!edge.trail) {
+          edge.trail=new Trail(edge);
+          this.trails.push(edge.trail);
+        }
+        edge.trail.inflow=amount*Math.min(1,supply/demand);
+        edge.wet=true;
+      }
     }
-    const run = this.channel?.trail;
-    let inflow=0;
-    if (run) {
-      const viscosity = s.viscosity*.001*Math.exp(2400*(1/(273+this.temperature)-1/(296+s.melt)));
-      // Gravity-driven laminar film. Contact angle hysteresis pins the
-      // lip again once the available liquid no longer feeds the film.
-      const thickness = Math.min(.2,liquid[run.i]*1.8);
-      const rate = s.liquid*9.81*(thickness*.001)**3*.0016/(3*viscosity)*1e9;
-      const sill = height[run.i]+pin*.37;
-      const available = i=>Math.min(liquid[i],Math.max(0,this.surface[i]-sill));
-      let supply = 0;
-      for (const i of this.channel.intake) supply+=available(i);
-      const fraction = supply>0 ? Math.min(1,rate*dt/supply) : 0;
-      for (const i of this.channel.intake) liquid[i]-=fraction*available(i);
-      inflow=fraction*supply;
-      if (supply<=rate*dt || liquid[run.i]<=pin*.37) this.channel=null;
-      this.updateSurface();
-    }
+    for(const lip of this.edge) if(liquid[lip.i]<=pin*.37) lip.wet=false;
+    this.updateSurface();
     if(!this.trails.length) return;
-    for(const trail of this.trails) trail.step(dt,this,trail===run ? inflow : 0);
+    for(const trail of this.trails) {
+      trail.step(dt,this,trail.inflow);
+      trail.inflow=0;
+    }
     this.plate.step(dt,s);
     this.updateSurface();
   }

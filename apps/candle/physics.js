@@ -33,7 +33,9 @@ function updateWick(f,config,dt) {
   const bend=Math.min(8,w.length);
   const angle=bend/w.radius;
   w.stem=w.length-bend;
-  w.offset=w.radius*(1-Math.cos(angle));
+  const offset=w.radius*(1-Math.cos(angle));
+  w.dx=offset*Math.cos(w.azimuth);
+  w.dz=offset*Math.sin(w.azimuth);
   w.rise=w.stem+w.radius*Math.sin(angle);
   // Place the vapour source relative to the burning end of the wick.
   f.source=f.y+w.rise-11;
@@ -51,9 +53,10 @@ export class Simulation {
     this.fires = config.points.map(([x,z],id)=>{
       const y=this.wax.at(x,z);
       const radius={flat:6.8,square:8,round:10}[config.braid];
+      const rings=this.wax.intake(x,z);
       const f={
-        id,x,z,y,intake:this.wax.intake(x,z),lit:true,cool:0,
-        wick:{end:y+12,radius},path:Array.from({length:72},()=>({x,z}))
+        id,x,z,y,rings,contact:rings.slice(0,2).flat(),lit:true,cool:0,
+        wick:{end:y+12,radius,azimuth:Math.PI/4},path:Array.from({length:72},()=>({x,z}))
       };
       updateWick(f,config,0);
       this.flame(f,1);
@@ -97,7 +100,7 @@ export class Simulation {
       return;
     }
     const hot = core[3], rich = core[4];
-    const tip=flow.sample(f.x+f.wick.offset,f.y+f.wick.rise,f.z);
+    const tip=flow.sample(f.x+f.wick.dx,f.y+f.wick.rise,f.z+f.wick.dz);
     f.air=clamp(1-tip[5]/.232,0,1);
     let deficit=0;
     for(const side of [-1,1]) deficit+=flow.sample(f.x+6*side,f.y+9,f.z)[5]/2;
@@ -113,8 +116,9 @@ export class Simulation {
       const u = flow.sample(x,f.source+h,z);
       const axial = Math.max(130,f.a.rows[(h-4)*4].speed*1000+.35*u[1]);
       const adhere = clamp((h-4)/6,0,1);
-      x+=.080*f.wick.offset*Math.exp(-(h-4)/7)+adhere*clamp(u[0]/axial,-1.25,1.25);
-      z+=adhere*clamp(u[2]/axial,-1,1);
+      const curl=.080*Math.exp(-(h-4)/7);
+      x+=curl*f.wick.dx+adhere*clamp(u[0]/axial,-1.25,1.25);
+      z+=curl*f.wick.dz+adhere*clamp(u[2]/axial,-1,1);
       const sway=(h/42)**2*(.49*Math.sin(2.6*time)+.22*Math.sin(5.3*time));
       const p=f.path[h];
       p.x+=response*(x+sway-p.x);

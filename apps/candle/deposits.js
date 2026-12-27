@@ -59,6 +59,7 @@ export class Trail extends Film {
     this.x=x;
     this.z=z;
     this.i=i;
+    this.inflow=0;
     const angle=Math.atan2(x,z);
     this.outlet=centre+Math.round(16*Math.sin(angle))+
       size*(centre+Math.round(16*Math.cos(angle)));
@@ -94,7 +95,9 @@ export class Trail extends Film {
         const amount=wet*speed*thickness**2*sub;
         if(y>4) this.move(y,this,y-1,amount);
         else this.move(y,plate,this.outlet,amount);
-        this.cool(y,sub,s,28);
+        // A receding filament touches less than a full millimetre of wall.
+        const width=Math.min(1,2*Math.sqrt(2*wet/Math.PI));
+        this.cool(y,sub,s,28*width);
       }
     }
   }

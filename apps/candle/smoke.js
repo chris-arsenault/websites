@@ -22,8 +22,8 @@ export function smoke(ctxScene, state, flow, clock) {
   const {lit,cool:cooling}=state;
   const z0 = lit ? state.tip-2 : 11;
   const tip = state.path[Math.round(state.tip)];
-  let x0 = lit ? tip.x-state.x : state.wick.offset;
-  let depth = lit ? tip.z : state.z;
+  let x0 = lit ? tip.x-state.x : state.wick.dx;
+  let depth = lit ? tip.z : state.z+state.wick.dz;
   // The peripheral plume rises more slowly than the hot core.
   const speed = lit ? 1000*.21*state.speed : 83;
   if (!lit && cooling >= 8) return;
@@ -71,6 +71,6 @@ export function smoke(ctxScene, state, flow, clock) {
   ctx.putImageData(frame,0,0);
   ctxScene.save();
   ctxScene.globalCompositeOperation = 'screen';
-  ctxScene.drawImage(canvas,-48,-z0-108,96,108);
+  ctxScene.drawImage(canvas,-48,-z0-108+.18*(lit ? tip.z-state.z : state.wick.dz),96,108);
   ctxScene.restore();
 }

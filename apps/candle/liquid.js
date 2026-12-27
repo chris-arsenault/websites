@@ -38,15 +38,18 @@ function rivulet(top, trail) {
     if(area<.001) continue;
     const wet=min(1,((1-t)*energy[k]+t*energy[k+1])/area);
     const side=x/(Math.hypot(x,z)||1);
-    const center=position(x,h,z)[0]+side*sqrt(area/PI);
-    const w=sqrt(area)*(1.3-.35*wet-.45*side*side);
-    const left=max(0,Math.floor((center-2*w+18)*scale));
-    const right=min(width-1,(center+2*w+18)*scale);
+    // The cross-section is a half disc of the simulated area. Seen
+    // edge-on, only its outward half projects past the silhouette.
+    const radius=sqrt(2*area/PI);
+    const center=position(x,h,z)[0]+side*radius*.5;
+    const w=radius*(1-.5*side*side);
+    const left=max(0,Math.ceil((center-w+18)*scale));
+    const right=min(width-1,(center+w+18)*scale);
     for(let i=left;i<=right;i++) {
       const dx=(i/scale-18-center)/w;
-      const value=area/(sqrt(PI)*w)*Math.exp(-dx*dx);
+      const value=radius*sqrt(max(0,1-dx*dx));
       const p=j*width+i;
-      relief[p]+=value;
+      relief[p]=max(relief[p],value);
       wetness[p]=max(wetness[p],wet);
     }
   }

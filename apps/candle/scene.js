@@ -23,7 +23,8 @@ function halo(x,y,w,h,color) {
 }
 
 function wick(w,diameter,ember) {
-  const color = ctx.createLinearGradient(0,0,0,-w.rise);
+  const end=-w.rise+.18*w.dz;
+  const color = ctx.createLinearGradient(0,0,0,end);
   color.addColorStop(0,'#af5c26');
   color.addColorStop(.17,'#351509');
   color.addColorStop(.43,'#0b0504');
@@ -35,21 +36,26 @@ function wick(w,diameter,ember) {
     ctx.beginPath();
     ctx.moveTo(x,0);
     ctx.lineTo(x,-w.stem);
-    ctx.arc(w.radius,-w.stem,w.radius-x,Math.PI,Math.PI+(w.length-w.stem)/w.radius);
+    for(let n=1;n<=12;n++) {
+      const angle=(w.length-w.stem)*n/(12*w.radius);
+      const offset=(w.radius-x)*(1-Math.cos(angle));
+      ctx.lineTo(x+offset*Math.cos(w.azimuth),
+        -w.stem-(w.radius-x)*Math.sin(angle)+.18*offset*Math.sin(w.azimuth));
+    }
     ctx.lineWidth = diameter*(.2 + .047*Math.sin(i*3.7));
     ctx.strokeStyle = color;
     ctx.stroke();
   }
   // Charred fibres and a few incandescent points at the tip.
   for (let i = 0; i < 42; i++) {
-    const x = w.offset + .46*Math.sin(i*3.3) - i/21;
-    const y = -w.rise + .42*Math.sin(i*4.7) + i/38;
+    const x = w.dx + .46*Math.sin(i*3.3) - i/21;
+    const y = end + .42*Math.sin(i*4.7) + i/38;
     ctx.fillStyle = ember<.2?'#20100b':['#591c09','#ff9022','#25110d','#ab2410'][i%4];
     ctx.beginPath();
     ctx.arc(x,y,.07+.09*(i%3),0,Math.PI*2);
     ctx.fill();
   }
-  halo(w.offset,-w.rise,1.7,1.5,[255,65,0,.49*ember]);
+  halo(w.dx,end,1.7,1.5,[255,65,0,.49*ember]);
   halo(.05,0,1.35,.28,[105,37,8,.64]);
 }
 
@@ -147,7 +153,7 @@ export function draw(state,zoom) {
     ctx.save();
     clipRim(ctx,f);
     ctx.translate(f.x,-f.source+.18*f.z);
-    if(!f.lit) halo(f.wick.offset,-11,1.5,1.1,[255,76,12,.85*Math.exp(-f.cool)]);
+    if(!f.lit) halo(f.wick.dx,-11+.18*f.wick.dz,1.5,1.1,[255,76,12,.85*Math.exp(-f.cool)]);
     smoke(ctx,f,state.flow,state.time);
     ctx.restore();
   }
