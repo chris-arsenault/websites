@@ -2,7 +2,7 @@ import { sound, breeze } from './sound.js';
 import { Simulation } from './physics.js';
 import { draw, ready, point } from './scene.js';
 import { gpuFlow } from './gpu.js';
-import { edit, onCast, savedCandle } from './editor.js';
+import { edit, onCast, savedCandle } from './editor.js?v=e502d43';
 
 const $ = selector => document.querySelector(selector);
 const play = $('#play'), zoom = $('#zoom'), full = $('#full'), speed = $('#speed');
