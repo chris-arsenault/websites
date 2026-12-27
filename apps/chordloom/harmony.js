@@ -257,7 +257,7 @@ export function position(list, index, meter, bars, duration) {
 const minorQuality = (c) => /^m(?!aj)/.test(c.q);
 // A listening cue, not a property of the chord name. Leave ambiguous
 // moves unmarked, and weigh the way a chord is approached in its local key.
-function moodFor(c, prev) {
+export function moodFor(c, prev) {
   const d = mod(c.r - c.k);
   if (/dim|♭5|♭9|mMaj/.test(c.q)) return 'Dark';
   if (minorQuality(c)) {
@@ -282,7 +282,7 @@ export function atHome(c) {
   );
 }
 const inScale = (c, k) => tones(c).every((p) => scale(k).includes(mod(p - k)));
-function describe(c, prev, next, plan, style, matched) {
+export function describe(c, prev, next, plan, style, matched) {
   const d = mod(c.r - c.k),
     root = rootName(c.r, c.k),
     minor = minorQuality(c);

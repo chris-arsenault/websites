@@ -6,6 +6,10 @@ import {
   families,
   styles,
   moods,
+  describe,
+  moodFor,
+  familiesOfMoves,
+  tones,
   lengths,
   position,
   mod,
@@ -81,8 +85,7 @@ function valid(c) {
 let cursor = state.list.length,
   extent = null,
   pendingKey = state.key;
-let lens = 'guided',
-  replacing = false;
+let lens = 'guided';
 let tab = 'next',
   root = '',
   family = '',
@@ -107,9 +110,10 @@ const gap = () => extent === null;
 const start = () => (gap() ? cursor : Math.min(cursor, extent));
 const length = () => (gap() ? 0 : Math.abs(extent - cursor) + 1);
 const end = () => start() + length();
-// Selection edits the chords themselves. The map explores the edge leaving the selection.
-const branch = end;
-const span = () => ((!gap() || replacing) && branch() < state.list.length ? 1 : 0);
+// A gap inserts. A selection patches the clicked chord, even at either end.
+const branch = () => extent ?? cursor;
+const span = () => (gap() ? 0 : 1);
+const focusIndex = () => (gap() ? cursor - 1 : extent);
 const origin = () => state.list[branch() - 1];
 const destination = () => (span() ? state.list[branch()] : null);
 const phrase = () =>
@@ -124,11 +128,11 @@ function following() {
   const plan = phrase();
   return state.list[branch() + span()] ?? (state.loop && plan.left === plan.duration ? plan.home : null);
 }
-const branchKey = () => (gap() ? pendingKey : (destination()?.k ?? state.key));
+const branchKey = () => destination()?.k ?? pendingKey;
 const key = () => (gap() ? pendingKey : state.list[start()].k);
 const current = () => preview ?? (gap() ? null : state.list[start()]);
 const total = (list) => list.reduce((sum, c) => sum + c.beats, 0);
-const snapshot = () => ({ state, cursor, extent, pendingKey, replacing });
+const snapshot = () => ({ state, cursor, extent, pendingKey });
 const ord = ['Root', '1st', '2nd', '3rd', '4th', '5th', '6th'];
 function button(action, glyph, name, disabled = false) {
   return (
@@ -159,7 +163,6 @@ function store() {
   }
 }
 function point(i, j = null, k) {
-  replacing = false;
   cursor = i;
   extent = j;
   pendingKey = k ?? (i === state.list.length ? state.key : (state.list[i]?.k ?? state.key));
@@ -173,10 +176,8 @@ function change(transform, i = cursor, j = extent, k, trial = null) {
   future.length = 0;
   state = structuredClone(state);
   transform(state);
-  const keepReplacement = replacing && i === cursor && j === extent && i < state.list.length;
   point(i, j, k);
   preview = trial;
-  replacing = keepReplacement;
   store();
   render();
 }
@@ -188,7 +189,6 @@ function historyStep(from, to) {
   const old = from.pop();
   state = { ...old.state, bpm: state.bpm, meter: state.meter, loop: state.loop };
   point(old.cursor, old.extent, old.pendingKey);
-  replacing = old.replacing;
   store();
   render();
 }
@@ -306,13 +306,13 @@ function reveal(el) {
   else if (box.right > view.right) track.scrollLeft += box.right - view.right + 2;
 }
 function clip(c, i, part, warning) {
-  const focus = i === branch() - 1;
+  const focus = i === focusIndex();
   const chosen = !gap() && i >= start() && i < end();
   const changed = c.k !== (state.list[i - 1]?.k ?? state.key);
   return `<div class="clip ${chosen ? 'selected' : ''} ${focus ? 'focus' : ''}" data-i="${i}" style="--tone:${color(c)};--length:${Math.min(12, c.beats)}">
     <div class="row meta">${warning ? '<span class="flag" aria-label="Check this chord">' + icon('warning') + '</span>' : ''}<button class="ruler" aria-label="Play from chord ${i + 1}">${String(i + 1).padStart(2, '0')}</button>
       <button class="menu" aria-label="Edit chord ${i + 1}">${icon('more')}</button></div>
-    <button class="listen" aria-label="Select and hear ${symbol(c)}">
+    <button class="listen" aria-pressed="${chosen}" aria-label="Hear and edit ${symbol(c)}" aria-description="Drag up or down to change root, left or right to move">
       <small>${roman(c)}</small><strong class="symbol">${label(c)}</strong>
       <span>${changed ? keyName(c.k) : notes(c).join(' ')}</span>
     </button>
@@ -347,7 +347,7 @@ function drawMap(trial = preview, scroll = false) {
         ' ' +
         extra +
         ' aria-pressed="' +
-        (i === at - 1) +
+        (i === focusIndex()) +
         '" style="--tone:' +
         color(c) +
         ';width:' +
@@ -442,37 +442,160 @@ function reportContent(line, compact = false) {
     '</div>'
   );
 }
+const report = $('#report');
+const dock = window.matchMedia('(max-width: 680px), (hover: none)');
 function hideReport() {
   clearTimeout(reportTimer);
-  $('#report').hidden = true;
+  report.hidden = true;
 }
-function showReport(row) {
-  if (!row.isConnected || anchor || dragged || $('#modal').open) return;
-  const tip = $('#report'),
-    rect = row.getBoundingClientRect();
+function showInfo(el, content, tone = 'var(--gold)') {
+  if (!el?.isConnected || anchor || $('#modal').open) return;
+  clearTimeout(reportTimer);
+  report.setAttribute('role', dock.matches ? 'region' : 'tooltip');
+  report.style.setProperty('--tone', tone);
+  report.innerHTML = (dock.matches ? button('dismiss', 'x', 'Close details') : '') + content;
+  report.hidden = false;
+  report.scrollTop = 0;
+  if (dock.matches) return;
+  const box = el.getBoundingClientRect();
+  const w = report.offsetWidth;
+  const h = report.offsetHeight;
+  const above = box.top - h - 14;
+  const below = box.bottom + (el.matches('.cloud .tile') && lens === 'guided' ? 35 : 14);
+  const y = above >= 8 && (below + h + 8 > innerHeight || box.top < innerHeight / 2) ? above : below;
+  const x = box.left + (box.width - w) / 2;
+  report.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + 'px';
+  report.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px';
+}
+// On a direct selection, bring the alternatives above the touch panel.
+// Editing controls and live drags must leave the viewport alone.
+function revealAboveDock(el) {
+  if (!dock.matches || report.hidden || !el) return;
+  const limit = report.getBoundingClientRect().top - 14;
+  const source = el.getBoundingClientRect();
+  const bottom =
+    el.matches('.listen') && tab === 'next'
+      ? Math.min($('#palette').getBoundingClientRect().bottom, source.top + limit - 40)
+      : source.bottom + 24;
+  if (bottom > limit) window.scrollBy(0, bottom - limit);
+}
+report.onclick = (e) => {
+  if (e.target.closest('button')) hideReport();
+};
+function infoHeading(c, title) {
+  return `<div class="infoHead"><strong class="symbol">${label(c)}</strong>
+    <div><b>${title}</b><small>${roman(c)} · ${keyName(c.k)} · ${notes(c).join(' ')}</small></div></div>`;
+}
+function chordInfo(el, i) {
+  const c = state.list[i],
+    prev = state.list[i - 1];
+  const next = state.list[i + 1] ?? (state.loop && state.list.length > 1 ? state.list[0] : null);
+  const plan = position(state.list, i, state.meter, state.bars, c.beats);
+  const line = score[Math.floor(plan.elapsed / plan.cycle)];
+  const warning = line.report?.warnings.find((w) => w.index === i);
+  const reason = describe(c, prev, next, plan, state.style);
+  const before = prev && tones(prev);
+  const pitches = tones(c);
+  const shared = prev && notes(c).filter((_, j) => before.includes(pitches[j]));
+  const link = shared?.length
+    ? symbol(prev) + ' shares ' + shared.join(', ') + ' with ' + symbol(c) + '.'
+    : '';
+  const where = 'Chord ' + (i + 1) + ' · Bar ' + plan.bar + ' · ' + beats(c.beats);
+  const detail = warning
+    ? '<p class="warning">' + icon('warning') + warning.text + '</p>'
+    : link
+      ? '<p>' + link + '</p>'
+      : '';
+  showInfo(
+    el,
+    infoHeading(c, where) +
+      '<p>' +
+      reason.why +
+      '</p>' +
+      detail +
+      '<div class="infoFoot"><span>↕ Root</span><span>↔ Move</span><span>••• Edit</span></div>',
+    color(c),
+  );
+}
+function choiceInfo(el, item) {
+  const c = same(item, preview) ? preview : item;
+  const from = origin(),
+    to = following(),
+    old = destination();
+  const reason = item.why ? item : describe(c, from, to, phrase(), state.style);
+  const mood = item.mood ?? moodFor(c, from);
+  const route = [from, c, to]
+    .filter(Boolean)
+    .map((ch) => (ch === c ? '<b>' + symbol(ch) + '</b>' : symbol(ch)))
+    .join(' → ');
+  const group = item.ending ? 'Ending' : familiesOfMoves[item.group];
+  const title = [group, reason.hint].filter(Boolean).join(' · ');
+  const detail = lens !== 'guided' && tab === 'next' ? transition(from, c, to, old) : '';
+  showInfo(
+    el,
+    infoHeading(c, title) +
+      '<p>' +
+      reason.why +
+      '</p>' +
+      (detail ? '<small>' + detail + '</small>' : '') +
+      '<div class="infoFoot"><span>' +
+      (old ? 'In place of ' + symbol(old) + ' · ' : '') +
+      route +
+      '</span>' +
+      (mood ? moodLabel(mood) : '') +
+      '</div>',
+    color(c),
+  );
+}
+function lineInfo(row, compact) {
   const line = score[+row.dataset.line];
-  tip.innerHTML =
-    '<strong>Line ' + (line.index + 1) + ' · ' + line.report.label + '</strong>' + reportContent(line, true);
-  tip.hidden = false;
-  const x =
-    rect.right + 12 + tip.offsetWidth <= innerWidth
-      ? rect.right + 12
-      : Math.max(8, innerWidth - tip.offsetWidth - 10);
-  tip.style.left = x + 'px';
-  tip.style.top = Math.max(8, Math.min(innerHeight - tip.offsetHeight - 8, rect.top)) + 'px';
+  showInfo(
+    row,
+    '<strong>Line ' +
+      (line.index + 1) +
+      ' · ' +
+      line.report.label +
+      '</strong>' +
+      reportContent(line, compact),
+  );
 }
-$('#track').addEventListener('pointerover', (e) => {
-  const row = e.target.closest('.scoreLine.complete');
-  if (!row || e.pointerType === 'touch' || row.contains(e.relatedTarget)) return;
+// Only the part under the pointer owns the popover. Chords take priority over their line.
+const infoTarget = (node) => node?.closest?.('.tile,.listen,.tie,.lineHead,.scoreLine.complete');
+function inspect(el) {
+  if (!el?.isConnected || dragged || sweep) return;
+  if (el.matches('.tile')) choiceInfo(el, candidates[+el.dataset.n]);
+  else if (el.matches('.listen,.tie')) chordInfo(el, +(el.dataset.tie ?? el.closest('.clip').dataset.i));
+  else if (el.closest('.complete')) lineInfo(el.closest('.complete'), true);
+}
+document.addEventListener('pointerover', (e) => {
+  if (dock.matches || e.pointerType === 'touch') return;
+  const el = infoTarget(e.target);
+  if (!el || el === infoTarget(e.relatedTarget)) return;
   hideReport();
-  reportTimer = setTimeout(() => showReport(row), 350);
+  if (el.matches('.scoreLine') && e.target.closest('.clip')) return;
+  reportTimer = setTimeout(() => inspect(el), el.matches('.tile,.listen,.tie') ? 160 : 340);
 });
-$('#track').addEventListener('pointerout', (e) => {
-  const row = e.target.closest('.scoreLine.complete');
-  if (row && !row.contains(e.relatedTarget)) hideReport();
+document.addEventListener('pointerout', (e) => {
+  if (!dock.matches && infoTarget(e.target) !== infoTarget(e.relatedTarget)) hideReport();
 });
-document.addEventListener('pointerdown', hideReport);
+document.addEventListener('focusin', (e) => {
+  if (!dock.matches && e.target.matches(':focus-visible')) inspect(infoTarget(e.target));
+});
+document.addEventListener('focusout', () => {
+  if (!dock.matches) hideReport();
+});
+document.addEventListener('pointerdown', () => {
+  if (!dock.matches) hideReport();
+});
+document.addEventListener(
+  'click',
+  (e) => {
+    if (dock.matches && !e.target.closest('#report,#canvas')) hideReport();
+  },
+  true,
+);
 document.addEventListener('keydown', hideReport);
+window.addEventListener('resize', hideReport);
 function drawBridge() {
   const bridge = $('#bridge'),
     source = $('.clip.focus .listen');
@@ -517,7 +640,7 @@ $('#track').addEventListener(
   'scroll',
   () => {
     drawBridge();
-    hideReport();
+    if (!dock.matches) hideReport();
   },
   true,
 );
@@ -532,14 +655,16 @@ function drawLane() {
   $('#lane').innerHTML = score.map((line) => lineHtml(line, capacity)).join('');
   if (!empty) reveal($('.clip.focus'));
   const status = $('#context');
-  if (gap()) status.innerHTML = '';
-  else
+  status.innerHTML = '';
+  if (!gap())
     status.innerHTML =
       button('left', 'left', 'Move left', start() === 0) +
       button('right', 'right', 'Move right', end() === state.list.length) +
       button('repeat', 'duplicate', 'Duplicate') +
       button('range', 'loop', 'Play selection') +
       button('delete', 'trash', 'Delete selection');
+  if (!gap() || cursor < state.list.length)
+    status.innerHTML += button('append', 'add', 'Add at the end · Esc');
 }
 $('#map').onclick = (e) => {
   const b = e.target.closest('button');
@@ -582,6 +707,7 @@ function library(k) {
   return result.sort((a, b) => rank(a) - rank(b));
 }
 function renderGrid() {
+  hideReport();
   for (const el of all('[data-tab]')) el.ariaPressed = el.dataset.tab === tab;
   $('#filters').hidden = tab !== 'all';
   $('#root b').textContent = root === '' ? 'All roots' : rootName(+root, branchKey());
@@ -707,6 +833,8 @@ function guidance() {
     );
   }
   const right = state.list[branch() + span()];
+  if (destination())
+    return 'Replacing ' + symbol(destination()) + (right ? ' before ' + symbol(right) : '') + '. ' + tryIt;
   if (right) return 'Listen for the change into ' + symbol(right) + '. ' + tryIt;
   if (phase === 'return' && best.resolution)
     return 'Resolve the last line on ' + symbol(best) + ' or take the new line in a different direction.';
@@ -733,7 +861,7 @@ function routeLabel(c) {
     old = destination(),
     right = following();
   const action = old
-    ? 'Try instead of ' + symbol(old)
+    ? 'Replace ' + symbol(old)
     : branch() < state.list.length
       ? 'Insert'
       : left
@@ -764,16 +892,6 @@ function light(el) {
     drawMap(c ? { ...c, beats: preview?.beats ?? destination()?.beats ?? nextBeats } : null, !!c);
     if (c !== preview) $('#map [data-trial]')?.setAttribute('data-hover', '');
   }
-  const item = c && candidates.find((x) => same(x, c));
-  const detail = c ? transition(origin(), c, following(), destination()) : '';
-  $('#relation').textContent =
-    item && tab === 'next'
-      ? lens === 'guided'
-        ? symbol(c) + ' · ' + item.why
-        : [item.hint, detail].filter(Boolean).join(' · ')
-      : detail;
-  if (item?.mood) $('#relation').insertAdjacentHTML('afterbegin', moodLabel(item.mood) + ' · ');
-  $('#caption').hidden = !!$('#relation').textContent;
   listeningGuide(active, c);
 }
 function listeningGuide(active, c) {
@@ -783,7 +901,7 @@ function listeningGuide(active, c) {
   if (guide.hidden) return;
   const selected = same(c, preview);
   const name = c ? symbol(c) : 'chord';
-  const lock = 'Lock in ' + name;
+  const lock = destination() ? 'Use ' + name : 'Lock in ' + name;
   $('#solo').textContent = selected && previewSide === 'solo' ? lock : (c ? name : 'Chord') + ' alone';
   $('#pair').textContent = selected && previewSide === 'pair' ? lock : symbol(from) + ' (1 beat) → ' + name;
   guide.dataset.side = active?.dataset.side ?? '';
@@ -861,6 +979,16 @@ function renderFocus() {
     };
     hint.append(toggle);
   }
+  if (dock.matches) {
+    const tile = $('.tile[aria-pressed=true]');
+    if (tile) choiceInfo(tile, candidates[+tile.dataset.n]);
+    else if (!preview && length() === 1) chordInfo($('.clip.selected .listen'), start());
+  }
+}
+function inspectPreview() {
+  const tile = $('.tile[aria-pressed=true]');
+  if (tile && (tile.matches(':hover') || tile.matches(':focus-visible')))
+    choiceInfo(tile, candidates[+tile.dataset.n]);
 }
 function choose(c, side = 'solo', forcePreview = false) {
   if (!forcePreview && same(c, preview) && side === previewSide) return commit();
@@ -875,6 +1003,8 @@ function choose(c, side = 'solo', forcePreview = false) {
   previewSide = side;
   if (revoice || c.ending) layout();
   renderFocus();
+  if (!forcePreview) revealAboveDock($('.tile[aria-pressed=true]'));
+  if (!dock.matches && !forcePreview) inspectPreview();
   if (tab !== 'next') {
     const snippet = [origin(), preview, following()].filter(Boolean);
     play(snippet, { preview: snippet.length === 1 ? true : Math.min(0.7, 60 / state.bpm) }).catch(
@@ -906,11 +1036,11 @@ function commit() {
       s.list.splice(i, n, c);
       if (i === s.list.length - 1) s.key = c.k;
     },
-    i < state.list.length - n ? i : i + 1,
-    i < state.list.length - n ? i : null,
+    i < state.list.length ? i : i + 1,
+    i < state.list.length ? i : null,
   );
   audition(c);
-  const target = all('.listen')[i];
+  const target = all('.clip .listen')[i];
   lockMotion(source, target);
 }
 function select(i, j = i, listen = true) {
@@ -919,7 +1049,10 @@ function select(i, j = i, listen = true) {
   point(i, j);
   tab = 'next';
   render();
-  if (j !== null && listen) audition(state.list[j]);
+  if (j !== null && listen) {
+    audition(state.list[j]);
+    revealAboveDock($('.clip.focus .listen'));
+  }
 }
 function adjust(field, value) {
   if (preview) {
@@ -971,11 +1104,10 @@ function execute(action, el) {
       });
       break;
     case 'replace':
-      halt();
-      point(i);
-      replacing = true;
-      tab = 'next';
-      render();
+      select(i, i, false);
+      break;
+    case 'append':
+      select(state.list.length, null);
       break;
     case 'left':
       move(i - 1);
@@ -1218,6 +1350,12 @@ function locate() {
     w = pop.offsetWidth,
     h = pop.offsetHeight;
   const clamp = (v, max) => Math.max(10, Math.min(v, max - 10));
+  if (pop.querySelector('.chordEdit') && !dock.matches) {
+    const clip = anchor.closest('.clip').getBoundingClientRect();
+    pop.style.left = clamp(clip.right + 10, innerWidth - w) + 'px';
+    pop.style.top = clamp(clip.top - 20, innerHeight - h) + 'px';
+    return;
+  }
   pop.style.left = clamp(r.left + r.width / 2 - w / 2, innerWidth - w) + 'px';
   pop.style.top =
     clamp(r.bottom + 7 + h <= innerHeight ? r.bottom + 7 : r.top - h - 7, innerHeight - h) + 'px';
@@ -1227,6 +1365,7 @@ function popup(el, title, content, onPick) {
     closePopup();
     return;
   }
+  hideReport();
   $('#tip').hidden = true;
   anchor = el;
   pop.ariaLabel = title;
@@ -1251,6 +1390,7 @@ document.addEventListener(
   'scroll',
   () => {
     if (anchor) locate();
+    if (!dock.matches) hideReport();
     $('#tip').hidden = true;
   },
   true,
@@ -1406,15 +1546,13 @@ $('#tempo').onclick = () => {
 };
 $('#key').onclick = () => {
   let k = key();
-  const scope = replacing
-    ? 'replacement'
-    : gap()
-      ? cursor === state.list.length
-        ? 'next chords'
-        : 'insertion'
-      : length() === 1
-        ? 'chord ' + (start() + 1)
-        : 'selection';
+  const scope = gap()
+    ? cursor === state.list.length
+      ? 'next chords'
+      : 'insertion'
+    : length() === 1
+      ? 'chord ' + (start() + 1)
+      : 'selection';
   popup(
     $('#key'),
     'Key · ' + scope,
@@ -1437,7 +1575,6 @@ $('#key').onclick = () => {
         change(
           (s) => {
             if (gap() && cursor === s.list.length) s.key = k;
-            else if (replacing) s.list[cursor].k = k;
             else for (const c of s.list.slice(start(), end())) c.k = k;
           },
           cursor,
@@ -1483,45 +1620,45 @@ function editor(i, part) {
   if (preview || !alreadyInside) select(i, i, false);
   const el = all('.clip')[i].querySelector(part);
   if (part === '.duration') return durationMenu(el);
-  const c = current();
-  const op = (name, glyph, title, disabled = false) =>
-    '<button data-action="' +
-    name +
-    '" ' +
-    (disabled ? 'disabled' : '') +
-    '>' +
-    icon(glyph) +
-    title +
-    '</button>';
-  popup(
-    el,
-    length() > 1 ? length() + ' chords' : symbol(c) + ' · ' + keyName(c.k),
-    (length() === 1
-      ? '<small>Bass note</small><div class="row switches">' +
-        switches(range(notes(c).length), c.inv, (n) => notes(c)[n], 'bass') +
-        '</div>'
-      : '') +
-      '<small>' +
-      (length() > 1 ? 'Beats per chord' : 'Beats') +
-      '</small><div class="row switches">' +
-      switches([1, 2, 3, 4, 6, 8], c.beats, (n) => (n === 0.5 ? '½' : n), 'length') +
-      '</div>' +
-      '<div class="ops">' +
-      op('replace', 'route', 'Replace chord', length() > 1) +
-      op('before', 'before', 'Insert before') +
-      op('after', 'after', 'Insert after') +
-      op('repeat', 'duplicate', 'Duplicate') +
-      op('split', 'cut', 'Split', length() > 1 || c.beats < 1) +
-      op('from', 'play', 'Play from here') +
-      op('delete', 'trash', 'Remove') +
-      '</div>',
-    (b) => {
-      closePopup();
-      if (b.hasAttribute('data-bass')) adjust('inv', +b.dataset.bass);
-      else if (b.hasAttribute('data-length')) adjust('beats', +b.dataset.length);
-      else execute(b.dataset.action);
-    },
+  const c = current(),
+    single = length() === 1;
+  const selected = state.list.slice(start(), end());
+  const duration = selected.every((x) => x.beats === c.beats) ? c.beats : null;
+  const sizes = [...new Set([0.5, 1, 2, 3, 4, state.meter, 6, 8, ...(duration ? [duration] : [])])].sort(
+    (a, b) => a - b,
   );
+  const op = (name, glyph, text, disabled = false) =>
+    `<button data-action="${name}" ${disabled ? 'disabled' : ''}>${icon(glyph)}${text}</button>`;
+  const head = single
+    ? infoHeading(c, 'Chord ' + (i + 1) + ' · ' + beats(c.beats))
+    : `<div class="infoHead"><div><b>${length()} chords</b><small>${beats(total(selected))} · ${start() + 1}–${end()}</small></div></div>`;
+  const root = `<div class="editRoot"><small>Root</small>
+      <div class="switches">${button('lower', 'minus', 'Root down one semitone')}<b>${rootName(c.r, c.k)}</b>${button('raise', 'add', 'Root up one semitone')}</div></div>`;
+  const bass = `<div class="editBass"><small>Bass note</small><div class="switches">${switches(range(notes(c).length), c.inv, (n) => notes(c)[n], 'bass')}</div></div>`;
+  const controls = `<div class="chordEdit" style="--tone:${color(c)}">
+      ${head}
+      ${single ? '<div class="editPitch">' + root + bass + '</div>' : ''}
+      <small>${single ? 'Length in beats' : 'Beats per chord'}</small>
+      <div class="switches">${switches(sizes, duration, (n) => (n === 0.5 ? '½' : n), 'length')}</div>
+      <div class="ops">
+        ${op('from', 'play', 'Play from here')}
+        ${single ? op('replace', 'route', 'Replace chord') : op('range', 'loop', 'Play selection')}
+        ${op('before', 'before', 'Insert before')}
+        ${op('after', 'after', 'Insert after')}
+        ${op('repeat', 'duplicate', 'Duplicate')}
+        ${op('split', 'cut', 'Split', !single || c.beats < 1)}
+      </div>
+      ${op('delete', 'trash', single ? 'Remove chord' : 'Remove selection')}
+    </div>`;
+  popup(el, single ? 'Edit ' + symbol(c) : 'Edit selection', controls, (b) => {
+    closePopup();
+    if (b.hasAttribute('data-bass')) adjust('inv', +b.dataset.bass);
+    else if (b.hasAttribute('data-length')) adjust('beats', +b.dataset.length);
+    else if (['lower', 'raise'].includes(b.dataset.action)) {
+      adjust('r', mod(c.r + (b.dataset.action === 'raise' ? 1 : -1)));
+      editor(i, part);
+    } else execute(b.dataset.action);
+  });
 }
 
 let dragged = false;
@@ -1529,6 +1666,7 @@ $('#track').onclick = (e) => {
   if (dragged) return;
   const badge = e.target.closest('[data-report]');
   if (badge) {
+    if (dock.matches) return lineInfo(badge.closest('.scoreLine'), false);
     const line = score[+badge.dataset.report];
     return popup(
       badge,
@@ -1554,7 +1692,8 @@ $('#track').onclick = (e) => {
   if (e.target.closest('.ruler')) return transport(i);
   if (e.shiftKey && !gap()) select(cursor, i, false);
   else select(i);
-  if (!e.detail) all('.listen')[i]?.focus({ preventScroll: true });
+  if (!dock.matches && e.detail && !e.shiftKey) chordInfo(all('.clip .listen')[i], i);
+  if (!e.detail) all('.clip .listen')[i]?.focus({ preventScroll: true });
 };
 $('#track').oncontextmenu = (e) => {
   const el = e.target.closest('.clip');
@@ -1575,10 +1714,26 @@ function drag(el, event, onMove, onEnd) {
     $('#tip').hidden = true;
     onMove(e, e.clientX - x, e.clientY - y);
   };
+  let cancelled = false;
+  const escape = (e) => {
+    if (e.key !== 'Escape') return;
+    e.stopImmediatePropagation();
+    cancelled = true;
+    el.releasePointerCapture(event.pointerId);
+  };
+  document.addEventListener('keydown', escape, true);
+  el.onpointercancel = () => (cancelled = true);
   el.onlostpointercapture = (e) => {
+    document.removeEventListener('keydown', escape, true);
+    el.onpointercancel = null;
     el.onpointermove = null;
     el.onlostpointercapture = null;
-    if (active) onEnd(e);
+    if (active) {
+      if (cancelled) {
+        halt();
+        render();
+      } else onEnd(e);
+    }
     setTimeout(() => (dragged = false), 0);
   };
 }
@@ -1616,11 +1771,31 @@ $('#track').onpointerdown = (e) => {
     return;
   }
   const nodes = all('.clip');
-  let drop = i;
+  let drop = i,
+    axis,
+    semitones = 0;
+  const original = state.list[i];
+  const listen = el.querySelector('.listen');
   drag(
-    el.querySelector('.listen'),
+    listen,
     e,
-    (event) => {
+    (event, dx, dy) => {
+      axis ??= Math.abs(dy) > Math.abs(dx) ? 'root' : 'move';
+      if (axis === 'root') {
+        const shift = Math.max(-11, Math.min(11, Math.round(-dy / 18)));
+        if (el.classList.contains('tuning') && shift === semitones) return;
+        semitones = shift;
+        const c = { ...original, r: mod(original.r + shift) };
+        el.classList.add('tuning');
+        el.style.setProperty('--tone', color(c));
+        listen.querySelector('small').textContent = roman(c);
+        listen.querySelector('.symbol').innerHTML = label(c);
+        listen.querySelector('span').textContent = notes(c).join(' ');
+        const amount = (shift > 0 ? '+' : '') + shift + (Math.abs(shift) === 1 ? ' semitone' : ' semitones');
+        showInfo(listen, infoHeading(c, symbol(original) + ' → ' + symbol(c) + ' · ' + amount), color(c));
+        audition(c);
+        return;
+      }
       const panel = $('#track'),
         area = panel.getBoundingClientRect();
       if (event.clientY < area.top + 22) panel.scrollTop -= 14;
@@ -1641,6 +1816,11 @@ $('#track').onpointerdown = (e) => {
       (right ?? targets.at(-1)).classList.add(right ? 'before' : 'after');
     },
     () => {
+      if (axis === 'root') {
+        if (semitones) change((s) => (s.list[i].r = mod(original.r + semitones)), i, i);
+        else render();
+        return;
+      }
       if (gap() || i < start() || i >= end()) point(i, i);
       if (drop < start() || drop > end()) move(drop < start() ? drop : drop - length());
       else {
@@ -1700,11 +1880,11 @@ $('#legend').onclick = () =>
     `
 <p><b>Guided</b> · Familiar moves follow the key or common patterns in your style. Detours change the color while keeping a connection. Surprises introduce less expected notes. The star marks a strong fit for your goal. Try other directions by ear.</p>
 <p><b>Mood</b> · The marks on the circles suggest a feeling based on the chord, the key and the move into it. Hover or preview to read the name. Some chords are open to several readings and have no mark. Use Favor under a preview to steer the next suggestions.</p>
-<p><b>Return</b> · Choose the bars per line. In the last bar, resolve on the key’s home chord or lead into another line. Hover a finished line or tap its ending label to see what to listen for. A triangle marks a change worth checking. The bright part of the bar strip shows the chord you’re choosing. Adjust its beats to change how much time remains.</p>
+<p><b>Return</b> · Choose the bars per line. In the last bar, resolve on the key’s home chord or lead into another line. Hover a chord to see its notes and how it fits. On touchscreens, tap it to see those details at the bottom. Hover a finished line’s heading or tap its ending label for the full line. A triangle marks a change worth checking. The bright part of the bar strip shows the chord you’re choosing. Adjust its beats to change how much time remains.</p>
 <p><b>Size and line weight</b> show relative fit for the mood, style, key, phrase position and neighboring chords. These are rules of thumb based on chord patterns. They don’t represent measured probabilities.</p>
 <p><b>Function</b> places chords between home, departure and pull. Position blends a typical role with shared tones from the tonic, subdominant and dominant seventh. A chord can serve other roles in context.</p>
 <p><b>Circle of fifths</b> puts the key at twelve o’clock. Follow the spokes clockwise in perfect fifths. Thin lines lead displaced chords back to their positions.</p>
-<p><b>Voice leading</b> compares the piano notes against the selected chord, or the tonic at the start. Moving right increases total motion in semitones (st). Height tracks the change in bass. Extra voices enter or leave freely.</p>
+<p><b>Voice leading</b> compares the piano notes with the chord before the slot you’re editing, or the tonic at the start. Moving right increases total motion in semitones (st). Height tracks the change in bass. Extra voices enter or leave freely.</p>
 <p><b>Phrase</b> connects notes between chords, low to high. Gold traces the proposed change and dashed lines show the old connections. When replacing a chord, the two motion totals compare the original and proposed transitions on either side. A loop brings you back to the first chord.</p>`,
   );
 $('#help').onclick = () =>
@@ -1713,8 +1893,8 @@ $('#help').onclick = () =>
     `
   <p><b>Build by ear</b> · On a circle, the left half plays the chord alone. The right half plays the previous chord for one beat, then this chord. Switch halves to compare. Repeat the same half to lock it in. With a keyboard, use Enter or Shift + Enter. Hold and sweep through the map to hear individual chords. Drag a previewed chord onto the left to lock it in.</p>
   <p><b>Piano</b> · Style sets the accompaniment for playback and MIDI export. Change style during playback to hear the same chords with a different rhythm. The circles play plain chords for comparison. Changing the time signature sets new chords to one bar and keeps existing lengths.</p>
-  <p><b>Explore another route</b> · Click a chord in the phrase to try a different chord immediately after it. The rest stays in place. Click the last chord to extend the phrase. Compare Original and Variation to hear each phrase once. The main Play button loops the preview when looping is on. Escape cancels a preview.</p>
-  <p><b>Arrange</b> · Drag a chord to move it or the grip beside its beat count to change its length. Use its ••• menu or right-click to replace that chord, insert, split or duplicate. Click a chord number to play from there.</p>
+  <p><b>Explore another route</b> · Click a chord to try replacements in its place. Use + at the end of the editing tools or Escape to return to adding chords. Use Insert before or Insert after to open a gap. Compare Original and Variation to hear each phrase once. The main Play button loops the preview when looping is on. Escape cancels a preview.</p>
+  <p><b>Arrange</b> · Drag a chord up or down to change its root by semitones. Start a drag sideways to move the chord. Drag the grip beside its beat count to change its length. Use its ••• menu or right-click to replace that chord, insert, split or duplicate. Click a chord number to play from there.</p>
   <p><b>Shape a phrase</b> · Shift-click to select a range. Audition, duplicate, move, transpose or stretch the entire phrase. Halving requires whole beats. Escape returns to the end. Space controls playback. Drag the tempo up or down.</p>
   <p><b>Shortcuts</b> · Arrow keys select chords. Shift extends the selection. Alt + arrows move it. Delete removes it. Ctrl or ⌘ with D duplicates, Z undoes, Shift + Z redoes. Press / to search.</p>
   <p>Suggestions use style, neighboring chords, key and phrase position. Roman numerals refer to the major scale. Use Resume on the empty canvas to reopen the last progression saved in this browser.</p>

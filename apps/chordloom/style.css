@@ -523,7 +523,7 @@ h1 img{width:32px;height:32px}
 .tie small{font-size:10px}
 #bridge{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:#dfb777ac;stroke-width:1.15;pointer-events:none;overflow:visible}
 #fork:before{display:none}
-#report{box-sizing:border-box;position:fixed;z-index:9;pointer-events:none;width:min(340px,94vw);padding:17px;border-radius:12px;background:#202228fa;box-shadow:0 18px 54px #000a;border:1px solid #55555e;max-height:calc(100svh - 18px);overflow:hidden}
+#report{box-sizing:border-box;position:fixed;z-index:9;pointer-events:none;width:min(316px,94vw);padding:14px 16px;border-radius:12px;background:#202127;box-shadow:0 10px 40px #090a10aa,0 1px 5px #0006;border:1px solid #ffffff26;max-height:calc(100svh - 18px);overflow:hidden}
 #report strong{font-size:15px;font-weight:550}
 .analysis{font-size:13px;line-height:1.42;color:#c5c8d0;display:grid;gap:8px;margin:6px 0 2px}
 .analysis b{font:500 13px var(--display);color:#e6d0ab}
@@ -584,7 +584,6 @@ h1 img{width:32px;height:32px}
  .stage:has(#track:not([hidden])) #fork{display:none}
  .stage:has(#track:not([hidden])) #grid[data-lens=guided] .tile small{max-width:28vw}
  .stage:has(#track[hidden]) #origin{padding:0}
- #report{display:none}
 }
 .lineBadge.warn b{display:flex;align-items:center;gap:3px}
 .flag svg,.warning svg,.lineBadge.warn b svg{width:14px;height:14px;vertical-align:-2px;display:inline-block;stroke-width:2}
@@ -631,4 +630,53 @@ h1 img{width:32px;height:32px}
  #listening{position:static;gap:15px}
  .orb .moodMark{width:17px;padding:2px}
  #hint .favor{padding:0 5px;font-size:11px;gap:3px}
+}
+
+/* Chord guidance stays close to its source without intercepting the pointer. */
+.infoHead{display:flex;align-items:center;gap:13px}
+.infoHead>div{display:grid;gap:3px;min-width:0}
+.infoHead b{font:550 13px var(--display);color:var(--ink)}
+.infoHead small,#report>small{font:450 12px/1.4 var(--display);color:#b5b6c1}
+#report .infoHead strong,.chordEdit strong.symbol{font:550 27px var(--display);letter-spacing:-.045em;color:var(--tone)}
+#report>p{font-size:13px;line-height:1.45;margin-top:9px}
+#report>p:not(.warning){color:#dddce0}
+#report>small{display:block;margin-top:6px}
+.infoFoot{display:flex;align-items:center;flex-wrap:wrap;gap:5px 13px;justify-content:space-between;margin-top:11px;padding-top:9px;border-top:1px solid #ffffff14;font:500 12px var(--display);color:#bbbcc6}
+.infoFoot b{color:var(--tone);font-weight:600}
+.infoFoot .moodMark{width:15px;height:15px}
+#context [data-action=append]{border:1px dashed #cfb07b7a;color:var(--gold);border-radius:50%;min-height:29px;margin-left:7px}
+.listen{touch-action:none;-webkit-touch-callout:none}
+.clip.tuning .listen{cursor:ns-resize;box-shadow:0 0 0 4px #17181c,0 0 0 6px var(--tone)}
+/* Context editor */
+#popup:has(.chordEdit){width:min(350px,calc(100vw - 20px));padding:16px;background:#202127;border-color:#494a54;border-radius:15px}
+#popup:has(.chordEdit) .poptitle{position:absolute;top:15px;right:12px;font-size:0}
+#popup:has(.chordEdit) .poptitle button{color:var(--dim)}
+.chordEdit .infoHead{padding:0 32px 13px 3px;border-bottom:1px solid #ffffff15}
+#popup .chordEdit .infoHead small{margin:0}
+#popup .chordEdit>small,#popup .editPitch small{font:550 11px var(--display);letter-spacing:.055em;text-transform:uppercase}
+.editPitch{display:flex;gap:12px}
+.editBass{flex:1}
+.chordEdit .switches{background:#15161b;border-color:#ffffff17}
+.chordEdit .switches button{font:500 13px var(--display);min-height:31px;color:#cccdd6}
+.chordEdit .switches button[aria-pressed=true]{background:color-mix(in srgb,var(--tone) 21%,transparent);color:var(--tone);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tone) 36%,transparent)}
+.editRoot button{width:32px}
+.editRoot b{min-width:28px;text-align:center;color:var(--tone);font:550 15px var(--display)}
+.editRoot svg{width:14px}
+.chordEdit .ops{margin:15px -3px 8px;gap:3px 6px}
+.chordEdit .ops button{min-height:37px;gap:9px;padding:0 9px;font-weight:500}
+.chordEdit .ops button:hover svg{color:var(--tone)}
+.chordEdit .ops [data-action=from] svg,.chordEdit .ops [data-action=replace] svg{color:var(--tone)}
+.chordEdit>button[data-action=delete]{border-top:1px solid #ffffff14;border-radius:0;color:#f2a594;font:500 13px DM;width:100%;justify-content:start;padding:11px 6px 0;gap:10px}
+@media(max-width:680px),(hover:none){
+ .cloud #choices,.cloud #grid{touch-action:pan-y}
+ body:has(#report:not([hidden]),.clip.selected,#reset:not([hidden])){padding-bottom:calc(174px + env(safe-area-inset-bottom))}
+ #report,#popup:has(.chordEdit){position:fixed;top:auto!important;left:50%!important;bottom:max(7px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(480px,calc(100vw - 14px));box-shadow:0 -8px 35px #06060a88}
+ #report{padding:12px 14px;max-height:min(174px,36dvh);border-radius:14px;overflow:auto;pointer-events:auto;overscroll-behavior:contain}
+ #report>button{position:absolute;top:5px;right:5px;pointer-events:auto;color:var(--dim)}
+ #report .infoHead{padding-right:22px}
+ #report .infoFoot{margin-top:7px;padding-top:6px;font-size:11px}
+ #report>p{font-size:12px;margin-top:6px}
+ #report .infoHead strong{font-size:23px}
+ #report .infoHead b{font-size:12px}
+ #report .infoHead small{font-size:11px}
 }
