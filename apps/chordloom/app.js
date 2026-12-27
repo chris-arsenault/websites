@@ -269,12 +269,13 @@ function volume(n) {
 
 function render() {
   $('#tempo b').textContent = state.bpm;
-  $('#meter').textContent = state.meter + '/4';
+  $('#introMeter b').textContent = $('#meter').textContent = state.meter + '/4';
+  $('#introMeter').ariaLabel = 'Time signature ' + state.meter + '/4';
   $('#loop').ariaPressed = state.loop;
   $('#style b').textContent = state.style;
   $('#style').ariaLabel = state.style + ' · ' + pianoFeel(state.style);
   $('#return b').textContent = state.bars + (state.bars === 1 ? ' bar' : ' bars') + ' / line';
-  $('#key b').textContent = keyName(key());
+  $('#introKey b').textContent = $('#key b').textContent = keyName(key());
   $('#count').textContent =
     state.list.length + ' chord' + (state.list.length === 1 ? '' : 's') + ' · ' + beats(total(state.list));
   $('#resume').hidden = !!state.list.length || !savedWork;
@@ -1529,9 +1530,9 @@ $('#style').onclick = () =>
       if (restart) playPhrase();
     },
   );
-$('#meter').onclick = () =>
+$('#meter').onclick = $('#introMeter').onclick = (event) =>
   picker(
-    $('#meter'),
+    event.currentTarget,
     'Time signature',
     [2, 3, 4, 5, 6, 7],
     state.meter,
@@ -1616,7 +1617,7 @@ $('#tempo').onclick = () => {
   };
   $('#speed').oninput = (e) => setBpm(+e.target.value);
 };
-$('#key').onclick = () => {
+$('#key').onclick = $('#introKey').onclick = (event) => {
   let k = key();
   const scope = gap()
     ? cursor === state.list.length
@@ -1626,7 +1627,7 @@ $('#key').onclick = () => {
       ? 'chord ' + (start() + 1)
       : 'selection';
   popup(
-    $('#key'),
+    event.currentTarget,
     'Key · ' + scope,
     '<div class="row switches modes"></div><div class="roots"></div>' +
       '<button class="dark" id="changeKey">Set for ' +

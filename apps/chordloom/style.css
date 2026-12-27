@@ -131,6 +131,12 @@ nav.row{border:0;gap:16px;height:100%}
 #intro{padding-right:10%;text-align:center;position:relative;z-index:1}
 #intro h2{font:430 clamp(32px,3.55vw,60px)/1.04 Serif,serif;letter-spacing:-.05em}
 #intro p{font-size:13px;color:#bcbcc7;max-width:85%;margin:18px auto 0;text-wrap:balance}
+#introSettings{justify-content:center;gap:6px;margin:16px auto 0}
+#introSettings button{display:grid;grid-template-columns:auto auto;gap:1px 6px;min-height:48px;padding:5px 10px;color:var(--gold);border:1px solid #edc68944;background:#edc6890a}
+#introSettings button:hover{background:#edc68917;border-color:var(--gold)}
+#introSettings small{grid-column:1/-1;text-align:left;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#c7bca9}
+#introSettings b{font:600 16px var(--display);white-space:nowrap}
+#introSettings i,#introSettings svg{width:12px;height:12px}
 #fork{position:absolute;left:36%;top:calc(50% - 8px);width:13px;height:13px;transform:translate(-50%,-50%);border:3px solid #161518;background:var(--gold);border-radius:50%;box-shadow:0 0 0 1px #eec99080,0 0 17px #efc38390;pointer-events:none;z-index:1}
 #fork:before{position:absolute;content:"";height:1px;width:4vw;top:3px;right:10px;background:linear-gradient(to left,#eec28188,transparent)}
 #track{overflow-x:auto;scrollbar-color:#555965 transparent;scrollbar-width:thin;min-width:0;margin-right:5%;mask-image:linear-gradient(90deg,transparent,#000 3%);padding:12px 0}
@@ -231,6 +237,10 @@ nav.row{border:0;gap:16px;height:100%}
  #intro{padding:0 5px}
  #intro h2{font-size:clamp(19px,4.5vw,28px)}
  #intro p{display:none}
+ #introSettings{flex-direction:column;margin-top:12px}
+ #introSettings button{width:min(100%,100px);grid-template-columns:1fr auto;text-align:left;padding:4px 6px;gap:1px 2px;min-height:44px}
+ #introSettings b{font-size:13px}
+ #introSettings small{font-size:9px}
  .orb{gap:1px}
  .orb .symbol{font-size:calc(var(--d)*.31)}
  .orb .glyph{display:none}
