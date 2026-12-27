@@ -1,0 +1,57 @@
+* { box-sizing: border-box }
+:root { color-scheme: dark; --gold: #ffd190; --edge: #ffebcc38 }
+body { margin: 0; overflow: hidden; color: #fff3dd; background: #110b08; font: 15px system-ui, sans-serif }
+canvas { position: fixed; inset: 0; width: 100%; height: 100% }
+header, nav, h1, button, #controls { display: flex; align-items: center }
+header {
+  position: fixed; top: max(env(safe-area-inset-top), 30px); left: 3%; right: 3%;
+  justify-content: space-between;
+}
+h1, h2 { margin: 0; font: normal 30px Georgia, serif; letter-spacing: -.035em }
+.mark { width: 26px; height: 36px; margin-right: 11px; color: var(--gold); stroke-width: 1.55 }
+nav { gap: 10px }
+button {
+  border-radius: 50%; border: 1px solid transparent; padding: 0; justify-content: center;
+  width: 43px; height: 43px; cursor: pointer; font: inherit; color: inherit;
+  background: transparent; transition: background .16s, color .16s;
+}
+nav button, #controls, #speeds, dialog {
+  border: 1px solid var(--edge); background: #160f0bb8; backdrop-filter: blur(16px);
+  box-shadow: 0 5px 22px #0003, inset 0 1px 0 #ffffff07;
+}
+svg { width: 21px; height: 21px; pointer-events: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.65 }
+svg:not([fill]) { fill: none; stroke: currentColor }
+button:hover, button:focus-visible, button[aria-expanded=true] { background: #ffffff21 }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px }
+.on, .active .off, [hidden] { display: none }
+.active .on { display: block }
+#controls {
+  position: fixed; bottom: max(4vh,env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  height: 64px; border-radius: 40px; padding: 9px; gap: 4px; background: #170f0cde;
+}
+#play { color: #271408; background: var(--gold); width: 44px; height: 44px }
+#play:hover { background: #ffe2b6 }
+time { border-inline: 1px solid var(--edge); padding: 0 19px; font: 16px/23px ui-monospace, monospace; letter-spacing: .035em }
+#speed { width: 68px; border-radius: 25px; gap: 5px; font-weight: 500 }
+#speed svg { width: 14px }
+#speeds { position: absolute; bottom: 75px; right: 0; width: 112px; padding: 6px; border-radius: 18px; background: #170f0cf5 }
+#speeds button { width: 100%; border-radius: 12px; height: 40px }
+#speeds button[aria-pressed=true] { color: var(--gold); background: #ffd19018 }
+dialog { color: inherit; background: #1c1410f5; max-width: min(440px,92vw); max-height: 90dvh; border-radius: 24px; padding: 30px }
+dialog::backdrop { background: #0006 }
+#close { position: absolute; top: 16px; right: 16px }
+p { margin: 16px 0 0; line-height: 1.55; color: #e5d6c6 }
+a, dd { color: var(--gold) }
+dl { padding-block: 12px; border-block: 1px solid var(--edge) }
+dl div { display: flex; justify-content: space-between; gap: 10px; line-height: 2 }
+dd { font-variant-numeric: tabular-nums; margin: 0; white-space: nowrap }
+@media (max-width: 580px), (max-height: 520px) {
+  header { top: max(15px,env(safe-area-inset-top)); left: 4%; right: 4% }
+  nav { gap: 5px }
+  nav button { width: 39px; height: 39px }
+  h1 { font-size: 24px }
+  .mark { margin-right: 7px; width: 21px }
+  dialog { padding: 22px; font-size: 14px }
+  #controls { bottom: max(14px,env(safe-area-inset-bottom)); height: 58px; padding: 6px }
+  time { padding: 0 12px }
+}
