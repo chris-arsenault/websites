@@ -78,9 +78,11 @@ export async function play(
     }
   }
   if (run !== current) return;
-  const events = list.map((c) => ({
+  const events = list.map((c, i) => ({
     pitches: midiNotes(c),
-    duration: preview ? (typeof preview === 'number' ? preview : 1.55) : (c.beats * 60) / bpm,
+    // Only the candidate gets the solo audition length. Time its lead-in in beats.
+    duration:
+      typeof preview === 'number' ? preview : preview && i === list.length - 1 ? 1.55 : (c.beats * 60) / bpm,
   }));
   const buffers = new Map();
   const indices = new Set(events.flatMap((e) => e.pitches.map(sampleIndex)));

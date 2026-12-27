@@ -88,7 +88,8 @@ let tab = 'next',
   family = '',
   limit = 48,
   candidates = [],
-  preview = null;
+  preview = null,
+  previewSide = 'solo';
 let lastVolume = 72,
   playing = false,
   toast,
@@ -213,6 +214,21 @@ function proposed() {
   if (preview) list.splice(branch(), span(), preview);
   return list;
 }
+function showNote(index, p) {
+  if (playingIndex !== index || !$('.playing')) {
+    $('.playing')?.classList.remove('playing');
+    $('.sounding')?.classList.remove('sounding');
+    playingIndex = index;
+    const el =
+      index === -1 ? ($('.tile[aria-pressed=true]') ?? $('#voice')) : $('.clip[data-i="' + index + '"]');
+    el.classList.add('playing');
+    if (index !== -1) reveal(el);
+    const link = index === -1 ? $('#map [data-trial]') : $('#map [data-jump="' + index + '"]');
+    link?.classList.add('sounding');
+    reveal(link);
+  }
+  $('.playing').style.setProperty('--progress', p * 100 + '%');
+}
 function transport(from = 0, until = state.list.length, context = false, once = false) {
   halt();
   const list = context ? proposed() : state.list.slice(from, until);
@@ -228,22 +244,7 @@ function transport(from = 0, until = state.list.length, context = false, once = 
     ...state,
     loop: !once && state.loop,
     done: halt,
-    tick: (i, p) => {
-      const index = path[i + from];
-      if (playingIndex !== index || !$('.playing')) {
-        $('.playing')?.classList.remove('playing');
-        $('.sounding')?.classList.remove('sounding');
-        playingIndex = index;
-        const el =
-          index === -1 ? ($('.tile[aria-pressed=true]') ?? $('#voice')) : $('.clip[data-i="' + index + '"]');
-        el.classList.add('playing');
-        if (index !== -1) reveal(el);
-        const link = index === -1 ? $('#map [data-trial]') : $('#map [data-jump="' + index + '"]');
-        link?.classList.add('sounding');
-        reveal(link);
-      }
-      $('.playing').style.setProperty('--progress', p * 100 + '%');
-    },
+    tick: (i, p) => showNote(path[i + from], p),
   }).catch(audioFailure);
 }
 function setBpm(n) {
@@ -267,7 +268,6 @@ function render() {
   $('#meter').textContent = state.meter + '/4';
   $('#loop').ariaPressed = state.loop;
   $('#style b').textContent = state.style;
-  for (const el of all('[data-mood]')) el.ariaPressed = el.dataset.mood === state.mood;
   $('#return b').textContent = state.bars + (state.bars === 1 ? ' bar' : ' bars') + ' / line';
   $('#key b').textContent = keyName(key());
   $('#count').textContent =
@@ -614,7 +614,7 @@ function renderGrid() {
       .map(
         (c, i) =>
           `<button class="tile" data-n="${i}" style="--tone:${color(c)};--rank:${i}" aria-label="${symbol(c)}, ${c.hint}">
-      <span class="orb">${glyph(c)}<strong class="symbol">${label(c)}</strong><span class="degree">${roman(c)}</span></span>
+      <span class="orb">${moodMark(c.mood)}${glyph(c)}<strong class="symbol">${label(c)}</strong><span class="degree">${roman(c)}</span></span>
       <small>${c.hint}</small></button>`,
       )
       .join('') || '<p>No matching chords</p>';
@@ -650,7 +650,11 @@ function layout() {
     tile.querySelector('.symbol').innerHTML = label(c);
     const recommended = i === list.findIndex((choice) => choice.fit === 1);
     tile.ariaLabel =
-      [symbol(c), tag, c.hint, c.why].join(', ') + (recommended ? ' Suggested for this phrase.' : '');
+      [symbol(c), c.mood, tag, c.hint, c.why].filter(Boolean).join(', ') +
+      (recommended ? ' Suggested for this phrase.' : '');
+    tile.ariaDescription = origin()
+      ? 'Enter for this chord, Shift plus Enter for the transition. Repeat to lock in.'
+      : 'Press Enter to preview, then again to lock in.';
     tile.dataset.group = c.group;
     tile.classList.toggle('ending', !!c.ending);
     tile.classList.toggle('best', recommended);
@@ -707,7 +711,7 @@ function guidance() {
       : 'This is the return. ' + tryIt;
   if (phase === 'start')
     return state.mood === 'Any mood'
-      ? 'Try ' + symbol(best) + ' for a familiar start, or choose a mood to shape the suggestions.'
+      ? 'Try ' + symbol(best) + ' for a familiar start. The little symbols suggest how each chord might feel.'
       : moods[state.mood].description + ' Try ' + symbol(best) + ' first.';
 
   if (phase === 'approach') return 'One bar left after this. ' + tryIt;
@@ -763,10 +767,29 @@ function light(el) {
         ? symbol(c) + ' · ' + item.why
         : [item.hint, detail].filter(Boolean).join(' · ')
       : detail;
+  if (item?.mood) $('#relation').insertAdjacentHTML('afterbegin', moodLabel(item.mood) + ' · ');
   $('#caption').hidden = !!$('#relation').textContent;
+  listeningGuide(active, c);
+}
+function listeningGuide(active, c) {
+  const from = origin();
+  const guide = $('#listening');
+  guide.hidden = tab !== 'next' || !from;
+  if (guide.hidden) return;
+  const selected = same(c, preview);
+  const name = c ? symbol(c) : 'chord';
+  const lock = 'Lock in ' + name;
+  $('#solo').textContent = selected && previewSide === 'solo' ? lock : (c ? name : 'Chord') + ' alone';
+  $('#pair').textContent = selected && previewSide === 'pair' ? lock : symbol(from) + ' (1 beat) → ' + name;
+  guide.dataset.side = active?.dataset.side ?? '';
 }
 function idleHint() {
-  return icon('cursor') + '<span>Click to preview · Click again to lock in</span>';
+  return (
+    icon('cursor') +
+    (tab === 'next' && origin()
+      ? '<span>Try either half · Same half again to lock in</span>'
+      : '<span>Click to preview · Click again to lock in</span>')
+  );
 }
 function renderFocus() {
   const c = current(),
@@ -817,20 +840,51 @@ function renderFocus() {
       button('hearAll', 'listen', 'Hear in context') +
       (preview ? '<button class="primary" data-action="commit">' + icon('check') + action + '</button>' : '');
   }
+  const mood = preview && candidates.find((x) => same(x, preview))?.mood;
+  if (state.mood !== 'Any mood' || mood) {
+    const clear = state.mood !== 'Any mood';
+    const name = clear ? state.mood : mood;
+    const toggle = document.createElement('button');
+    toggle.className = 'favor';
+    toggle.ariaLabel = clear ? 'Stop favoring ' + name + ' chords' : 'Favor ' + name + ' suggestions';
+    toggle.innerHTML = clear ? moodLabel(name) + icon('x') : 'Favor ' + moodLabel(name);
+    toggle.onclick = () => {
+      state = { ...state, mood: clear ? 'Any mood' : name };
+      store();
+      renderGrid();
+      renderFocus();
+    };
+    hint.append(toggle);
+  }
 }
-function choose(c, forcePreview = false) {
-  if (!forcePreview && same(c, preview)) return commit();
-  const size =
-    preview?.beats ?? destination()?.beats ?? (c.ending ? Math.min(nextBeats, phrase().left) : nextBeats);
+function choose(c, side = 'solo', forcePreview = false) {
+  if (!forcePreview && same(c, preview) && side === previewSide) return commit();
   halt();
   const revoice = preview?.inv || c.inv;
-  preview = { ...chord(branchKey(), c.r, c.q, size), inv: c.inv };
+  if (!same(c, preview)) {
+    const size =
+      preview?.beats ?? destination()?.beats ?? (c.ending ? Math.min(nextBeats, phrase().left) : nextBeats);
+    preview = { ...chord(branchKey(), c.r, c.q, size), inv: c.inv };
+  }
+  previewSide = side;
   if (revoice || c.ending) layout();
-  const landing = c.landing && !state.list[branch() + span()];
-  const snippet = [origin(), preview, landing ? null : following()].filter(Boolean);
-  if (forcePreview || snippet.length === 1) audition(preview);
-  else play(snippet, { preview: Math.min(0.7, 60 / state.bpm) }).catch(audioFailure);
   renderFocus();
+  if (tab !== 'next') {
+    const snippet = [origin(), preview, following()].filter(Boolean);
+    play(snippet, { preview: snippet.length === 1 ? true : Math.min(0.7, 60 / state.bpm) }).catch(
+      audioFailure,
+    );
+    return;
+  }
+  const pair = side === 'pair';
+  const list = pair ? [{ ...origin(), beats: 1 }, preview] : [preview];
+  const source = branch() - 1;
+  play(list, {
+    preview: true,
+    bpm: state.bpm,
+    tick: (i, p) => showNote(pair && i === 0 ? source : -1, p),
+    done: halt,
+  }).catch(audioFailure);
 }
 function commit() {
   if (!preview) return;
@@ -1016,6 +1070,20 @@ $('#views').onclick = (e) => {
 };
 let sweep = null,
   hovered = null;
+function sideAt(el, x) {
+  if (tab !== 'next' || !origin()) return undefined;
+  const box = el.querySelector('.orb').getBoundingClientRect();
+  // Keep subpixel rounding at the center from flipping the second click.
+  return x > box.left + box.width / 2 + 1 ? 'pair' : 'solo';
+}
+function hoverTile(el, x) {
+  const side = el && sideAt(el, x);
+  if (el === hovered && (!el || el.dataset.side === side)) return;
+  if (hovered) delete hovered.dataset.side;
+  hovered = el;
+  if (side) el.dataset.side = side;
+  light(el);
+}
 grid.onpointerdown = (e) => {
   const el = e.target.closest('.tile');
   if (tab !== 'next' || !el || e.button !== 0) return;
@@ -1026,6 +1094,7 @@ grid.onpointerdown = (e) => {
     x: e.clientX,
     y: e.clientY,
     index,
+    side: sideAt(el, e.clientX),
     moved: false,
     carried: same(candidates[index], preview) ? el : null,
   };
@@ -1033,13 +1102,7 @@ grid.onpointerdown = (e) => {
 };
 grid.onpointermove = (e) => {
   const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.tile');
-  if (!sweep) {
-    if (el !== hovered) {
-      hovered = el;
-      light(el);
-    }
-    return;
-  }
+  if (!sweep) return hoverTile(el, e.clientX);
   if (Math.hypot(e.clientX - sweep.x, e.clientY - sweep.y) < 8 && !sweep.moved) return;
   if (sweep.carried) {
     sweep.moved = true;
@@ -1048,14 +1111,11 @@ grid.onpointermove = (e) => {
   } else if (!sweep.moved || (el && +el.dataset.n !== sweep.index)) {
     sweep.moved = true;
     if (el) sweep.index = +el.dataset.n;
-    choose(candidates[sweep.index], true);
+    choose(candidates[sweep.index], 'solo', true);
   }
   $('#origin').classList.toggle('drop', e.clientX < grid.getBoundingClientRect().left);
 };
-grid.onpointerleave = () => {
-  hovered = null;
-  light();
-};
+grid.onpointerleave = () => hoverTile(null);
 grid.onfocusin = (e) => light(e.target.closest('.tile'));
 grid.onfocusout = () => light();
 grid.onkeydown = (e) => {
@@ -1092,7 +1152,7 @@ function endSweep() {
 grid.onpointercancel = endSweep;
 grid.onpointerup = (e) => {
   if (!sweep) return;
-  const { index, moved } = sweep;
+  const { index, moved, side } = sweep;
   if (moved) {
     const bounds = $('#origin').getBoundingClientRect();
     if (
@@ -1102,14 +1162,14 @@ grid.onpointerup = (e) => {
       e.clientY <= bounds.bottom
     )
       commit();
-  } else choose(candidates[index]);
+  } else choose(candidates[index], side);
   endSweep();
 };
 grid.onclick = (e) => {
   const el = e.target.closest('.tile');
   if (!el || (tab === 'next' && e.detail !== 0)) return;
   const i = +el.dataset.n;
-  choose(candidates[i]);
+  choose(candidates[i], e.shiftKey && origin() && tab === 'next' ? 'pair' : 'solo');
   if (!e.detail) (all('.tile')[i] ?? $('.tile'))?.focus({ preventScroll: true });
 };
 function showTab(next) {
@@ -1209,36 +1269,20 @@ function picker(el, title, values, currentValue, format, onchange) {
   });
 }
 const moodMarks = {
-  'Any mood': ['#c7bfab', '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4v16"/>'],
   Triumphant: ['#f7c56e', '<path d="M3 6l5 5 4-8 4 8 5-5-2 11H5zM6 21h12"/>'],
   Dark: ['#bb9aff', '<path d="M19 16A9 9 0 0 1 8 4a9 9 0 1 0 11 12Z"/><path d="M17 3v6m-3-3h6"/>'],
   Moody: ['#88bded', '<path d="M2 8q5-5 10 0t10 0M2 13q5-5 10 0t10 0M2 18q5-5 10 0t10 0"/>'],
   Dreamy: ['#7adaae', '<path d="M10 3q0 9 8 10-8 1-8 9 0-8-8-9 8-1 8-10ZM19 2v6m-3-3h6"/>'],
   Bittersweet: ['#f59bb2', '<path d="M12 21 4 13C-2 6 7 0 12 7c5-7 14-1 8 6zM12 7l-2 5 4 1-2 8"/>'],
 };
-$('#mood').innerHTML = Object.entries(moodMarks)
-  .map(
-    ([m, [tone, mark]]) =>
-      '<button data-mood="' +
-      m +
-      '" aria-label="' +
-      m +
-      ' · ' +
-      moods[m].description +
-      '" style="--mood:' +
-      tone +
-      '"><svg aria-hidden="true" viewBox="0 0 24 24">' +
-      mark +
-      '</svg><span>' +
-      m +
-      '</span></button>',
-  )
-  .join('');
-$('#mood').onclick = (e) => {
-  const b = e.target.closest('[data-mood]');
-  if (b && b.dataset.mood !== state.mood)
-    change((s) => (s.mood = b.dataset.mood), cursor, extent, pendingKey);
-};
+function moodMark(mood) {
+  if (!mood) return '';
+  const [tone, mark] = moodMarks[mood];
+  return `<svg class="moodMark" aria-hidden="true" viewBox="0 0 24 24" style="--mood:${tone}">${mark}</svg>`;
+}
+function moodLabel(mood) {
+  return `<span class="moodLabel" style="color:${moodMarks[mood][0]}">${moodMark(mood)}${mood}</span>`;
+}
 $('#return').onclick = () =>
   popup(
     $('#return'),
@@ -1638,6 +1682,7 @@ $('#legend').onclick = () =>
     'Reading the map',
     `
 <p><b>Guided</b> · Familiar moves follow the key or common patterns in your style. Detours change the color while keeping a connection. Surprises introduce less expected notes. The star marks a strong fit for your goal. Try other directions by ear.</p>
+<p><b>Mood</b> · The marks on the circles suggest a feeling based on the chord, the key and the move into it. Hover or preview to read the name. Some chords are open to several readings and have no mark. Use Favor under a preview to steer the next suggestions.</p>
 <p><b>Return</b> · Choose the bars per line. In the last bar, resolve on the key’s home chord or lead into another line. Hover a finished line or tap its ending label to see what to listen for. A triangle marks a change worth checking. The bright part of the bar strip shows the chord you’re choosing. Adjust its beats to change how much time remains.</p>
 <p><b>Size and line weight</b> show relative fit for the mood, style, key, phrase position and neighboring chords. These are rules of thumb based on chord patterns. They don’t represent measured probabilities.</p>
 <p><b>Function</b> places chords between home, departure and pull. Position blends a typical role with shared tones from the tonic, subdominant and dominant seventh. A chord can serve other roles in context.</p>
@@ -1649,7 +1694,7 @@ $('#help').onclick = () =>
   modal(
     'Playing Chordloom',
     `
-  <p><b>Build by ear</b> · Click once to hear a possible change, then again to lock it in. Hold and sweep through the map to hear individual chords. Drag a previewed chord onto the left to lock it in.</p>
+  <p><b>Build by ear</b> · On a circle, the left half plays the chord alone. The right half plays the previous chord for one beat, then this chord. Switch halves to compare. Repeat the same half to lock it in. With a keyboard, use Enter or Shift + Enter. Hold and sweep through the map to hear individual chords. Drag a previewed chord onto the left to lock it in.</p>
   <p><b>Explore another route</b> · Click a chord in the phrase to try a different chord immediately after it. The rest stays in place. Click the last chord to extend the phrase. Compare Original and Variation to hear each phrase once. The main Play button loops the preview when looping is on. Escape cancels a preview.</p>
   <p><b>Arrange</b> · Drag a chord to move it or the grip beside its beat count to change its length. Use its ••• menu or right-click to replace that chord, insert, split or duplicate. Click a chord number to play from there.</p>
   <p><b>Shape a phrase</b> · Shift-click to select a range. Audition, duplicate, move, transpose or stretch the entire phrase. Halving requires whole beats. Escape returns to the end. Space controls playback. Drag the tempo up or down.</p>

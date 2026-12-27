@@ -255,6 +255,23 @@ export function position(list, index, meter, bars, duration) {
 }
 
 const minorQuality = (c) => /^m(?!aj)/.test(c.q);
+// A listening cue, not a property of the chord name. Leave ambiguous
+// moves unmarked, and weigh the way a chord is approached in its local key.
+function moodFor(c, prev) {
+  const d = mod(c.r - c.k);
+  if (/dim|♭5|♭9|mMaj/.test(c.q)) return 'Dark';
+  if (minorQuality(c)) {
+    if (c.k < 12 && (d === 5 || (d === 9 && (!prev || atHome(prev) || dominant(prev))))) return 'Bittersweet';
+    if (!d && c.q === 'm') return 'Dark';
+    return 'Moody';
+  }
+  if (c.q === '' && [1, 6, 8].includes(d)) return 'Dark';
+  if (c.q === '5' || (c.q === '' && (!d || d === 5 || d === 10 || leads(prev, c)))) return 'Triumphant';
+  if (c.q === 'maj7' && prev && minorQuality(prev)) return 'Bittersweet';
+  if (/^7sus|^9$/.test(c.q)) return 'Moody';
+  if (/^maj|add9|sus|6\/9/.test(c.q)) return 'Dreamy';
+  return null;
+}
 export const tones = (c) => shapes.get(c.q).tones.map((t) => mod(t.pitch + c.r));
 export function atHome(c) {
   return (
@@ -618,6 +635,7 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
   return picked.map(({ item, group }) => ({
     ...item.c,
     ...item.reason,
+    mood: moodFor(item.c, prev),
     group,
     ending: !!item.ending,
     fit: Math.max(0, item.score) / best,
