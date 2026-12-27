@@ -520,8 +520,18 @@ h1 img{width:32px;height:32px}
 .lineHead .rule{height:1px;flex:1;background:#ffffff16}
 .lineHead .lineBadge{min-height:27px;font-size:12px;color:#85ceb7;padding:0 3px;gap:5px}
 .lineBadge svg{width:13px}
-.lineBadge.warn,.flag,.warning{color:#efb682}
-.lineBadge.warn b{font:600 12px var(--display)}
+.lineBadge.warn,.flag.warn,.warning{color:#efb682}
+.lineBadge .outCount,.flag.note,.outside{color:#91bae8}
+.lineBadge.warn b,.lineBadge .outCount{font:600 12px var(--display);display:flex;align-items:center;gap:3px}
+#popup .outsideHead,.outsideHead{display:block;margin:8px 0 -2px;font:550 11px var(--display);letter-spacing:.05em;text-transform:uppercase;color:#91bae8;opacity:.9}
+.outsideMore{color:#9ea2b0;font-size:12px}
+.keyNote{display:grid;gap:7px;padding:8px 10px;border-radius:8px;background:#edc68914;border:1px solid #edc68944;color:#f1dec0;font-size:12px}
+.keyNote .row{flex-wrap:wrap;gap:6px}
+.keyNote button,#keyHint button{min-height:26px;padding:0 9px;font-size:12px;font-weight:550;color:#221c14;background:var(--gold);border-radius:5px}
+.keyNote button:hover,#keyHint button:hover{background:#ffdb9e;color:#171615}
+#keyHint{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;margin-top:5px;font-size:12px;color:#e6d0ab}
+#keyHint button{min-height:24px;padding:0 8px;font-size:11px;background:#322c22;color:var(--gold);border:1px solid #e7c48675}
+#keyHint button:hover{background:#edc689;color:#1b1610;border-color:var(--gold)}
 .linePath{width:100%;display:flex;position:relative;align-items:center;justify-content:safe center;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#555965 transparent;isolation:isolate;padding:0 5px 4px}
 .linePath .clip{flex:none}
 .linePath .clip+.clip:before{left:calc(-16px - 1.25px * var(--length));width:calc(32px + 2px * var(--length))}
@@ -536,7 +546,8 @@ h1 img{width:32px;height:32px}
 #report strong{font-size:15px;font-weight:550}
 .analysis{font-size:13px;line-height:1.42;color:#c5c8d0;display:grid;gap:8px;margin:6px 0 2px}
 .analysis b{font:500 13px var(--display);color:#e6d0ab}
-.analysis .warning{border-top:1px solid #ffffff18;padding-top:7px}
+.analysis .warning,.analysis .outside{border-top:1px solid #ffffff18;padding-top:7px}
+.analysis .outsideHead+.outside{border-top:0;padding-top:0}
 #popup .analysis{padding:0 6px 4px}
 @media(max-width:1250px){
  .options{gap:5px}
@@ -598,10 +609,11 @@ h1 img{width:32px;height:32px}
  .stage:has(#track[hidden]) #origin{padding:0}
 }
 .lineBadge.warn b{display:flex;align-items:center;gap:3px}
-.flag svg,.warning svg,.lineBadge.warn b svg{width:14px;height:14px;vertical-align:-2px;display:inline-block;stroke-width:2}
+.flag svg,.warning svg,.outside svg,.lineBadge.warn b svg,.lineBadge .outCount svg{width:14px;height:14px;vertical-align:-2px;display:inline-block;stroke-width:2}
 .clip .meta .flag{top:calc(50% + 13px);right:2px;background:#25211e;border-radius:50%;padding:2px;z-index:1}
+.clip .meta .flag.note{background:#1b2029}
 .clip:has(.flag) .meta{opacity:1}
-.warning svg{margin-right:5px}
+.warning svg,.outside svg{margin-right:5px}
 /* Centered, larger voice-leading overview strip and play pattern popup. */
 .overview{display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,auto) minmax(max-content,1fr);align-items:center;height:86px;padding:0 18px;gap:14px}
 #count{justify-self:start;font-size:13px}
@@ -679,7 +691,7 @@ h1 img{width:32px;height:32px}
 .infoHead small,#report>small{font:450 12px/1.4 var(--display);color:#b5b6c1}
 #report .infoHead strong,.chordEdit strong.symbol{font:550 27px var(--display);letter-spacing:-.045em;color:var(--tone)}
 #report>p{font-size:13px;line-height:1.45;margin-top:9px}
-#report>p:not(.warning){color:#dddce0}
+#report>p:not(.warning):not(.outside){color:#dddce0}
 #report>small{display:block;margin-top:6px}
 .infoFoot{display:flex;align-items:center;flex-wrap:wrap;gap:5px 13px;justify-content:space-between;margin-top:11px;padding-top:9px;border-top:1px solid #ffffff14;font:500 12px var(--display);color:#bbbcc6}
 .infoFoot b{color:var(--tone);font-weight:600}

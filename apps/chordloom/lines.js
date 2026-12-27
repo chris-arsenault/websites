@@ -1,4 +1,15 @@
-import { chord, keyName, midiNotes, mod, notes, tones, symbol, atHome, scale } from './harmony.js';
+import {
+  chord,
+  keyName,
+  midiNotes,
+  mod,
+  notes,
+  tones,
+  symbol,
+  atHome,
+  scale,
+  suggestKey,
+} from './harmony.js';
 
 // A sustained chord can occupy parts of two lines. All fragments point to
 // one editable event, so a visual break never adds a piano attack.
@@ -31,13 +42,14 @@ export function splitLines(list, capacity) {
 const tension = (c) => /^(7|9|11|13|dim|aug)/.test(c.q) || c.q.includes('sus') || c.q.includes('♭5');
 const resolves = (c, next) => next && mod(c.r - next.r) === 7;
 const tonic = (c) => chord(c.k, c.k, c.k < 12 ? '' : 'm');
-export function analyze(line, list, loop, meter) {
+export function analyze(line, list, loop, meter, style = '') {
   const parts = line.parts,
     last = parts.at(-1),
     end = last.c;
   const after = list[last.index + 1] ?? (loop ? list[0] : null);
   const prior = parts.at(-2)?.c;
   const warnings = [];
+  const outOfKey = [];
   const changes = [];
   let smooth;
   const held = last.continues;
@@ -80,14 +92,18 @@ export function analyze(line, list, loop, meter) {
     const where = 'Bar ' + (1 + Math.floor(start / meter)) + ' · ';
     const outside = notes(c).filter((_, i) => !scale(c.k).includes(mod(pitches[i] - c.k)));
     if (outside.length && !(tension(c) && resolves(c, list[index + 1] ?? (loop ? list[0] : null)))) {
-      const advice =
-        mod(c.r - c.k) === 5 && /^m(?!aj)/.test(c.q)
-          ? 'The minor chord adds a wistful dip.'
-          : 'Keep the contrast or try an in-key chord.';
-      warnings.push({
+      const wistful = mod(c.r - c.k) === 5 && /^m(?!aj)/.test(c.q);
+      outOfKey.push({
         index,
+        notes: outside,
         text:
-          where + symbol(c) + ' uses ' + outside.join(', ') + ' from outside ' + keyName(c.k) + '. ' + advice,
+          where +
+          symbol(c) +
+          (wistful ? ' borrows ' : ' uses ') +
+          outside.join(', ') +
+          ' outside ' +
+          keyName(c.k) +
+          (wistful ? ' — a wistful dip.' : '.'),
       });
     }
     if (!previous) continue;
@@ -125,5 +141,8 @@ export function analyze(line, list, loop, meter) {
   if (smooth) changes.push(smooth.text);
   if (parts.length === 1 && !held)
     changes.push('One chord fills the line. A shorter chord would leave room for a change.');
-  return { label, summary, changes, warnings };
+  const lineChords = parts.filter((p) => !p.carry).map((p) => p.c);
+  const sameKey = lineChords.length && lineChords.every((c) => c.k === lineChords[0].k);
+  const keyHint = sameKey ? suggestKey(lineChords, lineChords[0].k, style) : null;
+  return { label, summary, changes, warnings, outOfKey, keyHint };
 }

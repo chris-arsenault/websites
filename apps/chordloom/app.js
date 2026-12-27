@@ -23,6 +23,7 @@ import {
   roman,
   inKey,
   suggest,
+  suggestKey,
 } from './harmony.js';
 import { icon, color, label, glyph, circle } from './graphics.js';
 import {
@@ -324,6 +325,7 @@ function render() {
   drawLane();
   renderGrid();
   renderFocus();
+  renderKeyHint();
   reveal(activeSlot());
   drawBridge();
 }
@@ -344,12 +346,18 @@ function reveal(el) {
   if (box.left < view.left) track.scrollLeft += box.left - view.left - 2;
   else if (box.right > view.right) track.scrollLeft += box.right - view.right + 2;
 }
-function clip(c, i, part, warning) {
+function clip(c, i, part, flag) {
   const focus = i === focusIndex();
   const chosen = !gap() && i >= start() && i < end();
   const changed = c.k !== (state.list[i - 1]?.k ?? state.key);
+  const badge =
+    flag === 'warn'
+      ? '<span class="flag warn" aria-label="Check this chord">' + icon('warning') + '</span>'
+      : flag === 'note'
+        ? '<span class="flag note" aria-label="Uses notes outside the key">' + icon('info') + '</span>'
+        : '';
   return `<div class="clip ${chosen ? 'selected' : ''} ${focus ? 'focus' : ''}" data-i="${i}" style="--tone:${color(c)};--length:${Math.min(12, c.beats)}">
-    <div class="row meta">${warning ? '<span class="flag" aria-label="Check this chord">' + icon('warning') + '</span>' : ''}<button class="ruler" aria-label="Play from chord ${i + 1}">${String(i + 1).padStart(2, '0')}</button>
+    <div class="row meta">${badge}<button class="ruler" aria-label="Play from chord ${i + 1}">${String(i + 1).padStart(2, '0')}</button>
       <button class="menu" aria-label="Edit chord ${i + 1}">${icon('more')}</button></div>
     <button class="listen" aria-pressed="${chosen}" aria-label="Hear and edit ${symbol(c)}" aria-description="Drag up or down to change inversion, left or right to move">
       <small>${roman(c)}</small><strong class="symbol">${label(c)}</strong>
@@ -415,9 +423,10 @@ let score = [],
   reportTimer;
 function lineHtml(line, capacity) {
   const full = line.used === capacity;
-  const report = full ? analyze(line, state.list, state.loop, state.meter) : null;
+  const report = full ? analyze(line, state.list, state.loop, state.meter, state.style) : null;
   line.report = report;
   const warnings = report?.warnings ?? [];
+  const outOfKey = report?.outOfKey ?? [];
   const badge = full
     ? '<button class="lineBadge ' +
       (warnings.length ? 'warn' : '') +
@@ -425,6 +434,7 @@ function lineHtml(line, capacity) {
       line.index +
       '">' +
       (warnings.length ? '<b>' + icon('warning') + ' ' + warnings.length + '</b>' : icon('check')) +
+      (outOfKey.length ? '<span class="outCount">' + icon('info') + ' ' + outOfKey.length + '</span>' : '') +
       report.label +
       icon('help') +
       '</button>'
@@ -448,15 +458,12 @@ function lineHtml(line, capacity) {
         gap() && index === cursor
           ? '<button class="slot" id="insertSlot" aria-pressed="true" aria-label="Insert chord here"></button>'
           : '';
-      return (
-        insert +
-        clip(
-          c,
-          index,
-          part,
-          warnings.some((w) => w.index === index),
-        )
-      );
+      const flag = warnings.some((w) => w.index === index)
+        ? 'warn'
+        : outOfKey.some((n) => n.index === index)
+          ? 'note'
+          : null;
+      return insert + clip(c, index, part, flag);
     })
     .join('');
   return (
@@ -473,10 +480,129 @@ function lineHtml(line, capacity) {
     '</div></section>'
   );
 }
+function rekey(newKey, indices = null, fromKey = branchKey()) {
+  change(
+    (s) => {
+      if (indices) {
+        for (const i of indices) if (s.list[i]) s.list[i].k = newKey;
+        if (indices.includes(s.list.length - 1)) s.key = newKey;
+      } else {
+        for (const c of s.list) if (c.k === fromKey) c.k = newKey;
+        if (s.key === fromKey) s.key = newKey;
+      }
+    },
+    cursor,
+    extent,
+    pendingKey === fromKey ? newKey : pendingKey,
+  );
+  notify('Key set to ' + keyName(newKey));
+}
+function activeKeySuggestion() {
+  if (!state.list.length) return null;
+  const k = branchKey();
+  const matching = state.list.map((c, i) => (c.k === k ? i : -1)).filter((i) => i >= 0);
+  if (matching.length) {
+    const whole = suggestKey(
+      matching.map((i) => state.list[i]),
+      k,
+      state.style,
+    );
+    if (whole) return { ...whole, indices: null };
+  }
+  if (score.length > 1) {
+    const lineIndex = Math.min(score.length - 1, Math.floor(phrase().elapsed / phrase().cycle));
+    const lineIndices = score[lineIndex].parts
+      .filter((p) => !p.carry && p.c.k === k)
+      .map((p) => p.index);
+    if (lineIndices.length && lineIndices.length < matching.length) {
+      const local = suggestKey(
+        lineIndices.map((i) => state.list[i]),
+        k,
+        state.style,
+      );
+      if (local) return { ...local, indices: lineIndices, lineIndex };
+    }
+  }
+  return null;
+}
+function renderKeyHint() {
+  const el = $('#keyHint');
+  const suggestion = activeKeySuggestion();
+  el.hidden = !suggestion;
+  if (!suggestion) {
+    el.innerHTML = '';
+    return;
+  }
+  const scope = suggestion.indices ? ' for line ' + (suggestion.lineIndex + 1) : '';
+  const buttons = suggestion.keys
+    .map(
+      (k, i) =>
+        '<button data-switch-key="' +
+        k +
+        '" data-from-key="' +
+        suggestion.from +
+        '"' +
+        (suggestion.indices ? ' data-switch-line="' + suggestion.lineIndex + '"' : '') +
+        '>' +
+        (i === 0 ? 'Use ' : 'or ') +
+        keyName(k) +
+        '</button>',
+    )
+    .join('');
+  el.innerHTML = '<span>' + suggestion.lead + scope + ' ·</span>' + buttons;
+}
+function handleKeySwitch(b) {
+  const newKey = +b.dataset.switchKey;
+  const fromKey = b.hasAttribute('data-from-key') ? +b.dataset.fromKey : branchKey();
+  if (b.hasAttribute('data-switch-line')) {
+    const line = score[+b.dataset.switchLine];
+    const indices = line ? [...new Set(line.parts.filter((p) => !p.carry).map((p) => p.index))] : null;
+    rekey(newKey, indices, fromKey);
+  } else {
+    rekey(newKey, null, fromKey);
+  }
+}
+$('#keyHint').onclick = (e) => {
+  const b = e.target.closest('[data-switch-key]');
+  if (b) handleKeySwitch(b);
+};
 function reportContent(line, compact = false) {
-  const { summary, warnings, changes } = line.report;
+  const { summary, warnings, outOfKey, changes, keyHint } = line.report;
   const path = line.parts.map((part) => symbol(part.c)).join(' → ');
-  const visible = compact ? warnings.slice(0, 3) : warnings;
+  const visibleWarn = compact ? warnings.slice(0, 2) : warnings;
+  const outLimit = compact ? (visibleWarn.length ? 1 : 2) : outOfKey.length;
+  const visibleOut = outOfKey.slice(0, outLimit);
+  const keyBlock = keyHint
+    ? '<div class="keyNote"><span>' +
+      keyHint.detail +
+      '.</span>' +
+      (compact
+        ? ''
+        : '<div class="row">' +
+          keyHint.keys
+            .map(
+              (k) =>
+                '<button data-switch-key="' +
+                k +
+                '" data-from-key="' +
+                keyHint.from +
+                '" data-switch-line="' +
+                line.index +
+                '">Switch to ' +
+                keyName(k) +
+                '</button>',
+            )
+            .join('') +
+          '</div>') +
+      '</div>'
+    : '';
+  const outsideBlock = visibleOut.length
+    ? (compact ? '' : '<small class="outsideHead">Out of key · chromatic color</small>') +
+      visibleOut.map((n) => '<p class="outside">' + icon('info') + n.text + '</p>').join('') +
+      (visibleOut.length < outOfKey.length
+        ? '<p class="outsideMore">Click the line label for all ' + outOfKey.length + ' out-of-key chords.</p>'
+        : '')
+    : '';
   return (
     '<div class="analysis"><b>' +
     path +
@@ -484,10 +610,12 @@ function reportContent(line, compact = false) {
     summary +
     '</p>' +
     changes.map((text) => '<p>' + text + '</p>').join('') +
-    visible.map((w) => '<p class="warning">' + icon('warning') + w.text + '</p>').join('') +
-    (visible.length < warnings.length
+    keyBlock +
+    visibleWarn.map((w) => '<p class="warning">' + icon('warning') + w.text + '</p>').join('') +
+    (visibleWarn.length < warnings.length
       ? '<p>Click the line label for all ' + warnings.length + ' warnings.</p>'
       : '') +
+    outsideBlock +
     '</div>'
   );
 }
@@ -524,6 +652,8 @@ function showInfo(el, content, tone = 'var(--gold)') {
   report.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px';
 }
 report.onclick = (e) => {
+  const sw = e.target.closest('[data-switch-key]');
+  if (sw) return handleKeySwitch(sw);
   if (e.target.closest('.dockLock')) return commit();
   if (e.target.closest('button')) hideReport();
 };
@@ -537,7 +667,8 @@ function chordInfo(el, i) {
   const next = state.list[i + 1] ?? (state.loop && state.list.length > 1 ? state.list[0] : null);
   const plan = position(state.list, i, state.meter, state.bars, c.beats);
   const line = score[Math.floor(plan.elapsed / plan.cycle)];
-  const warning = line.report?.warnings.find((w) => w.index === i);
+  const chordWarnings = line?.report?.warnings.filter((w) => w.index === i) ?? [];
+  const chordOutside = line?.report?.outOfKey.filter((n) => n.index === i) ?? [];
   const reason = describe(c, prev, next, plan, state.style);
   const before = prev && tones(prev);
   const pitches = tones(c);
@@ -546,18 +677,17 @@ function chordInfo(el, i) {
     ? symbol(prev) + ' shares ' + shared.join(', ') + ' with ' + symbol(c) + '.'
     : '';
   const where = 'Chord ' + (i + 1) + ' · Bar ' + plan.bar + ' · ' + beats(c.beats);
-  const detail = warning
-    ? '<p class="warning">' + icon('warning') + warning.text + '</p>'
-    : link
-      ? '<p>' + link + '</p>'
-      : '';
+  const details =
+    chordWarnings.map((w) => '<p class="warning">' + icon('warning') + w.text + '</p>').join('') +
+    chordOutside.map((n) => '<p class="outside">' + icon('info') + n.text + '</p>').join('') +
+    (!chordWarnings.length && !chordOutside.length && link ? '<p>' + link + '</p>' : '');
   showInfo(
     el,
     infoHeading(c, where) +
       '<p>' +
       reason.why +
       '</p>' +
-      detail +
+      details +
       '<div class="infoFoot"><span>↕ Invert</span><span>↔ Move</span><span>••• Edit</span></div>',
     color(c),
   );
@@ -1974,7 +2104,9 @@ $('#track').onclick = (e) => {
       badge,
       'Line ' + (line.index + 1) + ' · ' + line.report.label,
       reportContent(line),
-      () => {},
+      (b) => {
+        if (b.hasAttribute('data-switch-key')) handleKeySwitch(b);
+      },
     );
   }
   const tie = e.target.closest('[data-tie]');
@@ -2203,7 +2335,7 @@ $('#legend').onclick = () =>
     `
 <p><b>Guided</b> · Familiar moves follow the key or common patterns in your style. Detours change the color while keeping a connection. Surprises introduce less expected notes. The star marks a strong fit for your goal. Try other directions by ear.</p>
 <p><b>Mood</b> · The marks on the circles suggest a feeling based on the chord, the key and the move into it. Hover or preview to read the name. Some chords are open to several readings and have no mark. Use Favor under a preview to steer the next suggestions.</p>
-<p><b>Return</b> · Choose the bars per line. In the last bar, resolve on the key’s home chord or lead into another line. Hover a chord to see its notes and how it fits. On touchscreens, tap it to see those details at the bottom. Hover a finished line’s heading or tap its ending label for the full line. A triangle marks a change worth checking. The bright part of the bar strip shows the chord you’re choosing. Adjust its beats to change how much time remains.</p>
+<p><b>Return</b> · Choose the bars per line. In the last bar, resolve on the key’s home chord or lead into another line. Hover a chord to see its notes and how it fits. On touchscreens, tap it to see those details at the bottom. Hover a finished line’s heading or tap its ending label for the full line. An amber triangle marks a harmonic or voice-leading issue worth checking. A blue info mark notes chords that borrow tones from outside the current key. The bright part of the bar strip shows the chord you’re choosing. Adjust its beats to change how much time remains.</p>
 <p><b>Size and line weight</b> show relative fit for the mood, style, key, phrase position and neighboring chords. These are rules of thumb based on chord patterns. They don’t represent measured probabilities.</p>
 <p><b>Function</b> places chords between home, departure and pull. Position blends a typical role with shared tones from the tonic, subdominant and dominant seventh. A chord can serve other roles in context.</p>
 <p><b>Circle of fifths</b> puts the key at twelve o’clock. Follow the spokes clockwise in perfect fifths. Thin lines lead displaced chords back to their positions.</p>

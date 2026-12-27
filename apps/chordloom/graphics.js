@@ -14,6 +14,7 @@ const icons = {
   redo: '<path d="m16 4 5 5-5 5m5-5H10a6 6 0 0 0 0 12h2" transform="translate(0 -1)"/>',
   warning:
     '<path d="M10.4 4.5a1.8 1.8 0 0 1 3.2 0l8 14a1.7 1.7 0 0 1-1.6 2.5H4a1.7 1.7 0 0 1-1.6-2.5zM12 9v5m0 3v.2"/>',
+  info: '<circle cx="12" cy="12" r="9.5"/><path d="M12 11v5m0-8h.01"/>',
   trash: '<path d="M3 6h18M5.5 6l1 14a1 1 0 0 0 1 1h9a1 1 0 0 0 1-1l1-14M9 6V3h6v3m-5 4v7m4-7v7"/>',
   add: '<path d="M5 12h14M12 5v14"/>',
   more: '<g fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></g>',

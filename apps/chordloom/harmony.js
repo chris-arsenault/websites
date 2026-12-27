@@ -371,6 +371,124 @@ export function atHome(c) {
   );
 }
 const inScale = (c, k) => tones(c).every((p) => scale(k).includes(mod(p - k)));
+
+function harmonicMinorTone(c, k, pitch) {
+  if (k < 12) return false;
+  const d = mod(c.r - k);
+  if (pitch !== mod(k + 11)) return false;
+  const type = chordType(c.q);
+  return (d === 7 && (type === 'Major' || dominant(c))) || (d === 11 && type === 'Dim');
+}
+
+function evaluateKey(list, cand, style) {
+  const s = scale(cand);
+  let totalTones = 0,
+    inTones = 0,
+    functionalTones = 0,
+    outChords = 0,
+    score = 0;
+  list.forEach((c, i) => {
+    const unique = [...new Set(tones(c))];
+    const d = mod(c.r - cand);
+    const type = chordType(c.q);
+    const bluesTonic = style === 'Blues' && d === 0 && dominant(c);
+    let chordOut = 0;
+    for (const p of unique) {
+      totalTones++;
+      if (s.includes(mod(p - cand))) {
+        inTones++;
+        functionalTones++;
+        score += 1;
+      } else if (harmonicMinorTone(c, cand, p) || (bluesTonic && p === mod(cand + 10))) {
+        functionalTones++;
+        score += 0.75;
+      } else {
+        chordOut++;
+        score -= 1.35;
+      }
+    }
+    if (chordOut > 0) outChords++;
+    const rel = { ...c, k: cand };
+    const first = i === 0;
+    const last = list.length > 1 && i === list.length - 1;
+    if (atHome(rel)) {
+      score += first ? 2.6 : last ? 1.6 : 0.6;
+    } else if (d === 0) {
+      if (bluesTonic) score += first ? 3.2 : 1.2;
+      else if ((type === 'Power' || type === 'Sus2' || type === 'Sus4') && first) score += 1.8;
+      else if (dominant(c) && first) score += 0.8;
+    }
+    if (first) {
+      if (dominant(c) && d === 7) score += cand < 12 ? 1.5 : 1.25;
+      else if (type === 'Dim' && d === 11) score += 1.3;
+      else if (c.q.endsWith('♭5') && d === 2 && cand >= 12) score += 1.5;
+    }
+    if (i > 0) {
+      const prev = list[i - 1];
+      if (leads(prev, c) && atHome(rel)) score += 1.8;
+      else if (leads(prev, c) && mod(prev.r - cand) === 2 && d === 7) score += 0.8;
+    }
+  });
+  if (cand < 12) score += 0.08;
+  return {
+    key: cand,
+    score,
+    totalTones,
+    inTones,
+    functionalTones,
+    outTones: totalTones - inTones,
+    functionalOut: totalTones - functionalTones,
+    outChords,
+    fit: totalTones ? functionalTones / totalTones : 1,
+  };
+}
+
+export function suggestKey(list, currentKey, style = '') {
+  const chords = list.filter(Boolean);
+  if (!chords.length) return null;
+  const results = Array.from({ length: 24 }, (_, cand) => evaluateKey(chords, cand, style));
+  const cur = results[currentKey];
+  if (!cur || cur.functionalOut === 0) return null;
+  const ranked = results.slice().sort((a, b) => b.score - a.score);
+  const best = ranked[0];
+  if (best.key === currentKey || best.functionalOut >= cur.functionalOut || best.fit < 0.75) return null;
+  if (chords.length === 1) {
+    const rootInKey = scale(currentKey).includes(mod(chords[0].r - currentKey));
+    if (cur.fit >= 0.7 && rootInKey) return null;
+  } else {
+    const clearsTwo = best.functionalOut <= cur.functionalOut - 2;
+    const cleanPair = chords.length === 2 && best.functionalOut === 0 && cur.fit < 0.75;
+    if (best.fit - cur.fit < 0.14 || (!clearsTwo && !cleanPair) || best.score - cur.score < 2.2) return null;
+  }
+  const keys = [best.key];
+  const second = ranked[1];
+  if (
+    second &&
+    second.key !== currentKey &&
+    second.fit >= 0.75 &&
+    second.functionalOut < cur.functionalOut &&
+    best.score - second.score <= 0.75
+  )
+    keys.push(second.key);
+  const roleOf = (c, k) => {
+    const rel = { ...c, k };
+    if (atHome(rel)) return 'tonic';
+    if (dominant(c) && mod(c.r - k) === 7) return 'V7';
+    if (dominant(c) && mod(c.r - k) === 0 && style === 'Blues') return 'I7';
+    return null;
+  };
+  const first = chords[0];
+  const role = chords.length === 1 ? roleOf(first, best.key) : null;
+  const lead =
+    chords.length === 1
+      ? symbol(first) + ' sits outside ' + keyName(currentKey)
+      : 'These chords fit better outside ' + keyName(currentKey);
+  const detail =
+    keys.length > 1
+      ? keyName(keys[0]) + ' or ' + keyName(keys[1]) + ' would fit better'
+      : keyName(keys[0]) + (role === 'V7' ? ' (as V7)' : '') + ' would fit better';
+  return { key: best.key, keys, from: currentKey, lead, detail };
+}
 export function describe(c, prev, next, plan, style, matched) {
   const d = mod(c.r - c.k),
     names = notes(c),
@@ -449,6 +567,23 @@ export function describe(c, prev, next, plan, style, matched) {
         target +
         ' to hear it settle.',
     );
+  }
+  if (prev && !inScale(prev, c.k) && outside.length) {
+    if (mod(prev.r - c.r) === 7)
+      return reason(
+        'Move up a fourth',
+        'A classic move from ' + symbol(prev) + ' that keeps the harmony grounded.',
+      );
+    if (mod(c.r - prev.r) === 7)
+      return reason(
+        'Lift a fifth',
+        'Stepping up a fifth from ' + symbol(prev) + ' adds forward pull.',
+      );
+    if (shared.length >= 2)
+      return reason(
+        'Keep ' + shared.slice(0, 2).join(' & '),
+        'Hold ' + shared.slice(0, 2).join(' and ') + ' from ' + symbol(prev) + ' as the chord shifts.',
+      );
   }
   if (outside.length) {
     if (d === 1)
@@ -644,6 +779,11 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
   const { home, phase, elapsed } = plan;
   const next = list[index + 1] ?? (phase === 'close' ? home : null);
   const jazzy = jazzStyles.includes(style);
+  const prevOutside = !!(prev && !inScale(prev, k));
+  const implied =
+    suggestKey(before, k, style)?.key ??
+    (prevOutside ? suggestKey([prev], k, style)?.key : null) ??
+    null;
   const pool = new Map();
   function add(c, points, matched = false) {
     const item = pool.get(id(c)) ?? { c, score: 0, matched: false };
@@ -670,6 +810,30 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
       add(c, score / (1 + i * 0.09), matched);
     });
   });
+  // When the previous chord sits outside the current key, style patterns in k
+  // fail to match it. Pull coherent continuations from its implied key too.
+  if (prev && implied !== null && implied !== k) {
+    const localPatterns = implied < 12 ? styles[style] : [...styles[style], ...minorMoves];
+    localPatterns.forEach((row, i) => {
+      const chain = row.split(' ').map((t) => decode(t, implied));
+      chain.forEach((raw, j) => {
+        const left = chain.at(j - 1),
+          right = chain[(j + 1) % chain.length];
+        const matched = matchesPattern(prev, left);
+        const leadsNext = matchesPattern(next, right);
+        if (!matched && !leadsNext) return;
+        const c = { ...raw, k };
+        let score = 0;
+        if (matched) {
+          score += prev.q === left.q ? 34 : 26;
+          if (matchesPattern(before.at(-2), chain.at(j - 2))) score += 22;
+        }
+        if (leadsNext) score += 20;
+        const item = add(c, score / (1 + i * 0.09), matched);
+        item.implied = true;
+      });
+    });
+  }
   if (prev) {
     continuations(prev, k, jazzy, (c, score, hint, why, familiar = true) => {
       Object.assign(add(c, score), { cue: { hint, why }, familiar });
@@ -740,8 +904,12 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
     // Offer a cadence in the last two slots, not only a turnaround on repeat.
     add(chord(k, k + 7, '7'), 240);
     add(chord(k, k + 5, k < 12 ? '' : 'm'), 135);
-    add(chord(k, home.r + 2, minorQuality(home) ? 'm7♭5' : jazzy ? 'm7' : 'm'), 94);
-    add(chord(k, home.r + 5, minorQuality(home) ? 'm' : jazzy ? 'maj7' : ''), 71);
+    const homeTwo = add(chord(k, home.r + 2, minorQuality(home) ? 'm7♭5' : jazzy ? 'm7' : 'm'), 94);
+    const homeFour = add(chord(k, home.r + 5, minorQuality(home) ? 'm' : jazzy ? 'maj7' : ''), 71);
+    if (!inScale(home, k)) {
+      homeTwo.implied = true;
+      homeFour.implied = true;
+    }
   }
   if (phase === 'return') {
     // After an open line, also offer the tonic as the next downbeat.
@@ -761,7 +929,21 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
     if (feel.color?.test(c.q)) item.score += 25;
     if (!d && inside && phase === 'start') item.score += 42;
     const shared = tones(c).filter((p) => previousNotes.includes(p)).length;
-    if (prev && prev.r !== c.r) item.score += 4 * shared;
+    if (prev && prev.r !== c.r) item.score += (prevOutside ? 8 : 4) * Math.min(2, shared);
+    if (prevOutside && inside && prev.r !== c.r) {
+      const step = mod(c.r - prev.r);
+      if (step === 1 || step === 11) {
+        item.score += d === 0 ? 32 : 18;
+        if (!item.cue) {
+          item.cue = {
+            hint: 'Bridge to ' + keyName(k).split(' ')[0],
+            why: 'Steps smoothly from ' + symbol(prev) + ' back into ' + keyName(k) + '.',
+          };
+        }
+      } else if (shared >= 2 && tones(c).length <= 4) {
+        item.score += 12;
+      }
+    }
 
     if (resolve) item.score += 60;
     if (landing) item.score += dominant(c) ? 40 : 15;
@@ -778,8 +960,9 @@ export function suggest(list, index, k, style, plan, mood, pinned) {
     // A new note can be a familiar stylistic move. Reserve "surprise" for
     // departures without that support, even if the chosen mood favors them.
     const gentle =
-      tones(c).filter((p) => !scale(k).includes(mod(p - k))).length === 1 &&
-      (prev ? shared > 0 : [5, 7, 10].includes(d));
+      item.implied ||
+      (tones(c).filter((p) => !scale(k).includes(mod(p - k))).length === 1 &&
+        (prev ? shared > 0 : [5, 7, 10].includes(d)));
     item.group = natural ? 0 : gentle ? 1 : 2;
     if (repeat && style !== 'Blues' && phase !== 'return' && !(pinned && id(c) === id(pinned))) continue;
     item.reason = item.cue ?? describe(c, prev, next, plan, style, item.matched);
