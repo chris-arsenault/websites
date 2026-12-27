@@ -23,32 +23,23 @@ export class Wax {
     this.edge = [];
     this.dish = this.burned = this.time = 0;
     this.trails = [];
-    this.temperature = stock.melt + 23;
+    this.temperature = 20;
+    this.heat.fill(20);
+    this.temp.fill(20);
+    // Solid priming wax in the pores of each exposed 12 mm wick.
+    // Estimate 65% void fraction and track the charge separately in mm³.
+    const radius = config.diameter/2;
+    this.charge = .65*Math.PI*radius**2*12;
+    this.contact = 8*radius**2; // Gaussian contact area scale, mm²
+    this.reserves = config.points.map(()=>this.charge);
     for (let z=-R+1; z<R; z++) for (let x=-R+1; x<R; x++) {
       if (!footprint(config,x,z)) continue;
       const i = index(x,z);
-      const radius = Math.min(...config.points.map(([a,b])=>Math.hypot(x-a,z-b)));
-      // Start with a hot cup, a thin irregular rim and a cooler core.
-      const shoulder = clamp((radius-6)/3,0,1);
-      const solid = 75.6 + 3.2*shoulder + shoulder*(.33*Math.sin(.7*x+.9*z)+.17*Math.sin(x));
       this.columns.push({i,x,z});
-      this.height[i] = solid;
-      this.liquid[i] = Math.max(0,78-solid);
-      for (let k=0; k<layers; k++) {
-        const d = Math.max(0,solid-base-depth*(k+1));
-        this.heat[i+k*plane] = 20 + (stock.melt-20)*Math.exp(-d/8);
-      }
+      this.height[i] = 78;
     }
     for (const c of this.columns) {
       if (neighbours.some(d=>!this.height[c.i+d])) this.edge.push(c);
-    }
-    // A low spot on the camera-facing lip, just above the pinning threshold.
-    const low = this.edge.filter(c=>c.z>0).sort((a,b)=>Math.abs(a.x+6)-Math.abs(b.x+6))[0];
-    if (low) {
-      for (const {x,z,i} of this.columns) if (Math.hypot(x-low.x,z-low.z)<3.6) {
-        this.height[i] = Math.min(this.height[i],77.63);
-        this.liquid[i] = 78-this.height[i];
-      }
     }
     this.updateSurface();
     this.initial = this.volume();
@@ -59,7 +50,21 @@ export class Wax {
   }
   at(x,z) { return Math.abs(x)>=R || Math.abs(z)>=R ? 0 : this.surface[index(x,z)]; }
   volume() {
-    return this.columns.reduce((sum,{i})=>sum+this.height[i]-base+this.liquid[i],0);
+    return this.columns.reduce((sum,{i})=>sum+this.height[i]-base+this.liquid[i],0)
+      + this.reserves.reduce((sum,v)=>sum+v,0);
+  }
+  get hasPool() { return this.liquid.some(depth=>depth>0); }
+  wickTemperature(f) {
+    // Average the surface touching the wick so exposing a new cold
+    // voxel under its centre cannot abruptly chill the entire wick.
+    let total=0;
+    const count=Math.min(f.intake.length,5);
+    for (let n=0; n<count; n++) {
+      const i=f.intake[n];
+      const k=Math.max(0,Math.ceil((this.height[i]-base)/depth)-1);
+      total+=this.liquid[i]>0 ? this.temperature : Math.min(this.stock.melt,this.heat[i+k*plane]);
+    }
+    return total/count;
   }
   phase(i,k) {
     if (base+depth*k >= this.height[i]) return 0;
@@ -97,16 +102,21 @@ export class Wax {
     this.conduct(dt);
     let free = 0, net = 0, melted = 0;
     for (const {i,x,z} of this.columns) {
-      let power = 0;
+      let power = 0, contact = 0;
       for (const f of fires) {
         if (!f.lit) continue;
+        // Local heat transfer from the burning wick. Spread a small
+        // fraction of its heat over the contact area. Liquid separates
+        // the wick from the solid front as the pool deepens.
+        const r2 = (x-f.x)**2+(z-f.z)**2;
+        if (r2<64) contact += .016*f.heat*Math.exp(-r2/this.contact)/(this.contact*Math.PI*(1+liquid[i]*4));
         const dx = x-f.hotX, dz = z-f.hotZ;
         // Project radiative feedback over the actual footprint. A tilted
         // plume moves the hot spot and reduces the intercepted flux.
         const rise = Math.max(0,this.surface[i]-f.y);
         const h = Math.max(7,10-rise);
         const wall = clamp((rise-1)*.43,0,3);
-        power += f.feedback*(.78+wall*.48)*h/(1.95*(dx*dx+dz*dz+h*h)**1.5);
+        power += f.feedback*f.intercept*(.78+wall*.48)*h/(1.95*(dx*dx+dz*dz+h*h)**1.5);
       }
       const water = liquid[i];
       const T = water>0 ? this.temperature :
@@ -120,7 +130,7 @@ export class Wax {
         const k = Math.ceil((height[i]-base)/depth)-1;
         const j = i+k*plane;
         const mass = height[i]-base-k*depth;
-        heat[j] += dt*toSolid/(density*s.cp*mass);
+        heat[j] += dt*(contact+toSolid)/(density*s.cp*mass);
         const amount = mass*this.phase(i,k);
         if (amount>0) {
           net += Math.max(0,heat[j]-s.melt-this.latent)*mass*density*s.cp/dt;
@@ -132,27 +142,31 @@ export class Wax {
       }
       free += liquid[i];
     }
-    // Exchange liquid with the nearest wick. Dry wicks stop burning.
+    // The wick burns its priming charge until capillary uptake from
+    // the melt can sustain it. Surplus uptake replenishes the charge.
     for (const f of fires) {
       if (!f.lit) continue;
       const demand = f.rate*dt/density;
-      let need = demand;
+      let need = demand + (this.charge-this.reserves[f.id]);
+      let uptake = 0;
       for (const i of f.intake) {
         const take = Math.min(need,liquid[i]);
         liquid[i] -= take;
         need -= take;
+        uptake += take;
         if (need<=0) break;
       }
-      this.burned += demand-need;
-      free -= demand-need;
-      f.starved = need>.001 ? (f.starved||0)+dt : 0;
-      if (f.starved > 6 || this.at(f.x,f.z)<18) {
+      free -= uptake;
+      const available = this.reserves[f.id]+uptake;
+      this.burned += Math.min(available,demand);
+      this.reserves[f.id] = Math.max(0,available-demand);
+      if (available<demand || this.at(f.x,f.z)<18) {
         f.lit=false;
         f.spent=true;
       }
     }
     const capacity = Math.max(25,free)*density*s.liquidCp;
-    const sensible = (this.temperature-s.melt)*(capacity-melted*density*s.liquidCp)+net*dt;
+    const sensible = Math.max(0,this.temperature-s.melt)*Math.max(0,capacity-melted*density*s.liquidCp)+net*dt;
     this.temperature = s.melt + clamp(sensible/capacity,0,52);
     if (sensible<0 && free>0) {
       const freeze = Math.min(1,-sensible/(free*density*s.latent));
@@ -183,6 +197,7 @@ export class Wax {
     }
     this.updateSurface();
     this.runoff(dt);
+    if (!this.hasPool) this.temperature=20;
   }
 
   intake(x,z) {

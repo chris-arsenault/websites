@@ -27,8 +27,8 @@ export class Simulation {
     this.library = [];
     this.time = this.elapsed = this.pending = 0;
     this.strokes = [];
-    this.fires = config.points.map(([x,z])=>({
-      x,z,y:this.wax.at(x,z),intake:this.wax.intake(x,z),lit:true,cool:0,
+    this.fires = config.points.map(([x,z],id)=>({
+      id,x,z,y:this.wax.at(x,z),intake:this.wax.intake(x,z),lit:true,cool:0,
       path:Array.from({length:72},()=>({x,z}))
     }));
     for (const fire of this.fires) this.flame(fire,1);
@@ -52,8 +52,14 @@ export class Simulation {
     this.flow.sources(this.wax,this.fires,0);
   }
 
+  fuelSupply(f) {
+    const {wax,config} = this;
+    const supply = feed(config,wax.stock,wax.wickTemperature(f));
+    chemistry(f,supply*f.entrainment,wax.stock,this.library);
+  }
+
   flame(f,dt) {
-    const {wax,flow,config,time} = this;
+    const {flow,config,time} = this;
     const core = flow.sample(f.x,f.y+8,f.z);
     const wind = Math.hypot(core[0],core[2],Math.min(0,core[1]));
     // Blow-off when the cross-flow removes the hot gas from the wick
@@ -68,7 +74,8 @@ export class Simulation {
     for(const side of [-1,1]) deficit+=flow.sample(f.x+6*side,f.y+9,f.z)[5]/2;
     const entrainment = clamp(1-.42*deficit/.232-.55*rich+.025*hot/1200,.55,1.03);
     const flicker = 1+.012*Math.sin(2.1*time)+.008*Math.sin(4.81*time)+.004*Math.sin(11.2*time);
-    chemistry(f,feed(config,wax.stock,wax.temperature)*entrainment*flicker,wax.stock,this.library);
+    f.entrainment = entrainment*flicker;
+    this.fuelSupply(f);
     // Follow the moving stream tube out from the curved wick. The axial
     // speed includes the inner buoyant jet and the outer vertical flow.
     let x=f.x, z=f.z;
@@ -86,7 +93,7 @@ export class Simulation {
     }
     f.hotX=f.path[12].x;
     f.hotZ=f.path[12].z;
-    f.feedback/=1+((f.hotX-f.x)**2+(f.hotZ-f.z)**2)/230;
+    f.intercept=1/(1+((f.hotX-f.x)**2+(f.hotZ-f.z)**2)/230);
   }
 
   step(seconds,rate) {
@@ -106,7 +113,12 @@ export class Simulation {
       this.pending-=tick;
       if(this.lit) this.elapsed+=tick;
       this.wax.step(tick,this.fires);
-      for(const f of this.fires) f.y=this.wax.at(f.x,f.z);
+      // At high playback speeds the wick can heat up and start drawing
+      // melt within one rendered frame. Re-evaluate supply on wax time.
+      for(const f of this.fires) {
+        f.y=this.wax.at(f.x,f.z);
+        if(f.lit) this.fuelSupply(f);
+      }
     }
     this.flow.sources(this.wax,this.fires,dt);
     return dt;

@@ -125,7 +125,7 @@ function readings() {
   if(!dialog.open) return;
   $('#backend').textContent=gpu?'3D · WebGPU':'3D · CPU';
   $('#wax').textContent=(state.wax.burned*state.wax.density*1000).toFixed(3)+' g';
-  $('#pool').textContent=state.lit ? state.wax.temperature.toFixed(1)+' °C' : 'Cooling';
+  $('#pool').textContent=state.wax.hasPool ? state.wax.temperature.toFixed(1)+' °C' : 'Solid wax';
   $('#heat').textContent=state.total('heat').toFixed(1)+' W';
   for(const id of ['oxygen','co2','water']) $('#'+id).textContent=(state.total(id)*1e6).toFixed(2)+' mg/s';
 }
