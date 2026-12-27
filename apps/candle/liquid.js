@@ -1,5 +1,3 @@
-import { rimHeight } from './materials.js';
-
 const { sin, cos, sqrt, min, max, PI } = Math;
 
 function ellipse(ctx, x, y, rx, ry, fill) {
@@ -9,43 +7,12 @@ function ellipse(ctx, x, y, rx, ry, fill) {
   ctx.fill();
 }
 
-// Look down into the pool through the opening behind the near lip.
-function surface(ctx, top, level, light) {
-  ctx.save();
-  ctx.translate(0,-top);
-  ctx.beginPath();
-  ctx.moveTo(-10.5,-4);
-  for (let i = -84; i <= 84; i++) ctx.lineTo(i/8,-rimHeight(i/8));
-  ctx.lineTo(10.5,-4);
-  ctx.clip();
-  ctx.translate(0,-level);
-  const r = 9.6 + level * 3.7;
-  const sheen = ctx.createLinearGradient(0,-1.8,0,1.8);
-  sheen.addColorStop(0,'#ffda84');
-  sheen.addColorStop(.22,'#d67922');
-  sheen.addColorStop(.57,'#9c4113');
-  sheen.addColorStop(.85,'#ffb839');
-  sheen.addColorStop(1,'#fff6c9');
-  ellipse(ctx,0,0,r,r*.18,sheen);
-  ctx.lineWidth = .1;
-  ctx.strokeStyle = '#ffeaaa';
-  ctx.stroke();
-  ellipse(ctx,0,0,1.3,.26,'#6a2e11');
-  if (light) {
-    const x = .46 + 3*(light-1);
-    ellipse(ctx,x,.8,1.52,.64,'#ffbf40aa');
-    ellipse(ctx,x,.86,.8,.46,'#fff8ca');
-    ellipse(ctx,-4,-1.12,1.84,.09,'#ffe8a9');
-  }
-  ctx.restore();
-}
-
 // Drain over the collar, then spread along the flare of the socket.
-function position(x, height) {
-  const angle = Math.asin(x/10.5);
+function position(x, height, z) {
+  const angle = Math.atan2(x,z);
   const flare = min(1,max(0,(7-height)/3.4));
   const collar = min(1,max(0,(15-height)/1.5));
-  const radius = 10.5 + 1.8*collar + 4.1*flare;
+  const radius = Math.hypot(x,z)*(1-collar) + 12.3*collar + 4.1*flare;
   const u = angle*(1-flare) + Math.sign(x)*flare*1.24;
   return [radius*sin(u) + .15*sin(height*.63+x) + .17*cos(height*.32+x),
     -height + radius*cos(u)*.18];
@@ -63,10 +30,10 @@ const relief = new Float32Array(width*height);
 const wetness = new Float32Array(width*height);
 
 function rivulet(top, trail) {
-  const {x,height:tip,film,bead,wet} = trail;
+  const {x,z,height:tip,film,bead,wet} = trail;
   const radius = Math.cbrt(3*bead/(4*PI));
-  const rim = -top-rimHeight(x)-.35;
-  const [bx,by] = position(x,tip);
+  const rim = -top+.18*z-.32;
+  const [bx,by] = position(x,tip,z);
   // A bead elongates as it descends, then rounds off when it cools.
   const tail = radius*(1.63+.24*wet);
   const start = Math.floor((84 + rim)*scale);
@@ -75,8 +42,8 @@ function rivulet(top, trail) {
     const y = j/scale - 84;
     const dy = y-by;
     // Correct for depth in the shallow downward view.
-    const projected = position(x,-y)[1];
-    const center = dy >= 0 ? bx : position(x,min(top,-y + (projected-y)))[0];
+    const projected = position(x,-y,z)[1];
+    const center = dy >= 0 ? bx : position(x,min(top,-y + (projected-y)),z)[0];
     const widthFactor = 1 + .14*sin(.7*y+x) + .2*cos(.23*y-x) + .75*Math.exp(-(y-rim)/2);
     const w = sqrt(film)*widthFactor;
     const cap = max(0,1-(dy/(tail||.01))**2);
@@ -96,11 +63,11 @@ function rivulet(top, trail) {
   }
 }
 
-function trails(ctx,top,runs) {
+function trails(ctx,top,runs,tint) {
   if (!runs.length) return;
   relief.fill(0);
   wetness.fill(0);
-  for (const run of runs) if (run.onWall > 0) rivulet(top,run);
+  for (const run of runs) if (run.onWall > .01 && run.z>=0) rivulet(run.origin,run);
   const pixels = image.data;
   pixels.fill(0);
   for (let k = width; k < relief.length-width; k++) {
@@ -119,8 +86,8 @@ function trails(ctx,top,runs) {
     const base = 146 + 79*shade + 26*socket + 23*wet + spec;
     const p = 4*k;
     pixels[p] = base + 130*transmission;
-    pixels[p+1] = base*.77 + 82*transmission;
-    pixels[p+2] = base*.49 + 34*transmission + .45*spec;
+    pixels[p+1] = tint[1]*(base*.81 + 86*transmission);
+    pixels[p+2] = tint[2]*(base*.57 + 40*transmission) + .45*spec;
     pixels[p+3] = 255*min(1,h*5)*min(1,.46+.38*wet+.5*socket+.36*Math.abs(shade));
   }
   paint.putImageData(image,0,0);
@@ -131,7 +98,7 @@ function trails(ctx,top,runs) {
 // contact patch onto the saucer and mask its front edge behind the rim.
 function puddle(ctx, side, volume, wet) {
   if (!volume) return;
-  const r = Math.cbrt(volume/(PI*.19));
+  const r = min(11,Math.cbrt(volume/(PI*.19)));
   const h = .19*r;
   const x = 15.4 + .5*r;
   ctx.save();
@@ -164,19 +131,18 @@ function puddle(ctx, side, volume, wet) {
   ctx.restore();
 }
 
-export function drawWax(ctx, top, wax, light) {
-  surface(ctx,top,wax.level,light);
+export function drawWax(ctx, top, wax) {
   ctx.save();
   ctx.beginPath();
   ctx.moveTo(-36,-90);
   for (let x = -36; x <= 36; x++) ctx.lineTo(x,-8.16+.18*sqrt(36**2-x*x));
   ctx.lineTo(36,-90);
   ctx.clip();
-  trails(ctx,top,wax.trails);
+  trails(ctx,top,wax.trails,wax.stock.color);
   for (const side of [-1,1]) {
     let volume = 0, wet = 0;
     for (const trail of wax.trails) {
-      if (trail.x*side > 0 && trail.dish > 0) {
+      if ((trail.x<0 ? -1 : 1)===side && trail.dish > 0) {
         volume += trail.dish;
         wet = max(wet,trail.wet);
       }

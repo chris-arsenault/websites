@@ -4,19 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <title>Still Flame</title>
-  <meta name="description" content="Watch a single paraffin candle burn in still air, in real time or at an accelerated pace.">
+  <meta name="description" content="Shape a candle, choose its wax and wicks, and draw gusts of air through its flame.">
   <link rel="stylesheet" href="style.css">
   <link rel="preload" href="room.png" as="image">
   <script type="module" src="main.js"></script>
 </head>
 <body>
-  <canvas role="img" aria-label="An ivory candle with a curved wick burns in a brass saucer on a wooden table at dusk."></canvas>
+  <canvas id="room" aria-label="Candle in a brass saucer at dusk. Drag across the flame to blow air."></canvas>
   <header>
     <h1><svg class="mark" viewBox="0 0 28 38" aria-hidden="true">
       <path d="M14 36C3 34 1 25 6 17c1 4 3 5 3 5C7 13 18 10 15 2c8 7 12 17 9 26-1 4-5 7-10 8Z"/>
       <path d="M14 36c-8-5 2-11 2-17 5 8 4 14-2 17Z"/>
     </svg>Still Flame</h1>
     <nav aria-label="Scene">
+      <button id="edit" aria-label="Candle settings" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24"><path d="M4 7h8m5 0h3M4 17h3m5 0h8"/><circle cx="14.5" cy="7" r="2.5"/><circle cx="9.5" cy="17" r="2.5"/></svg>
+      </button>
       <button id="info" aria-label="About the model" aria-haspopup="dialog">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.2" stroke-width="2"/></svg>
       </button>
@@ -45,11 +48,35 @@
     </button>
     <div id="speeds" role="group" aria-label="Burn speed" hidden></div>
   </div>
-  <dialog aria-labelledby="title">
-    <button id="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+  <div id="hint"><svg viewBox="0 0 24 24"><path d="M3 9h10a3 3 0 1 0-3-3M3 13h16a3 3 0 1 0-3-3M5 17h7a2.5 2.5 0 1 1-2.5 2.5"/></svg><span>Drag near the flame to stir the air</span></div>
+  <dialog id="settings" aria-labelledby="make">
+    <button class="close" aria-label="Cancel"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+    <h2 id="make">Make a candle</h2>
+    <form id="cast">
+      <label>Wax<select id="stock">
+        <option value="paraffin">Paraffin</option><option value="beeswax">Beeswax</option>
+        <option value="soy">Soy wax</option><option value="stearin">Stearin</option>
+      </select></label>
+      <label>Shape<select id="shape">
+        <option value="round">Round</option><option value="square">Square</option>
+        <option value="hexagon">Hexagon</option><option value="star">Star</option><option value="draw">Freehand</option>
+      </select></label>
+      <canvas id="plan" width="336" height="336" aria-label="View from above. Drag a wick to move it."></canvas>
+      <small id="guide"></small>
+      <label>Wicks<select id="count"><option>1</option><option>2</option><option>3</option></select></label>
+      <label>Fibre<select id="wick"><option value="cotton">Cotton</option><option value="linen">Linen</option><option value="hemp">Hemp</option></select></label>
+      <label>Braid<select id="braid"><option value="flat">Flat</option><option value="square">Square</option><option value="round">Round</option></select></label>
+      <label>Diameter <output id="size" for="diameter"></output><input type="range" id="diameter" min=".9" max="2.1" step=".1"></label>
+      <small role="alert" id="error" hidden></small>
+      <button type="submit">Light new candle</button>
+    </form>
+  </dialog>
+  <dialog id="model" aria-labelledby="title">
+    <button id="close" class="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
     <h2 id="title">The candle</h2>
-    <p>A cotton wick draws molten paraffin up from the pool. Heat turns it to vapour, which rises and mixes with oxygen. Glowing soot gives the flame its golden light.</p>
+    <p>Each wick draws molten wax up from the pool. Heat turns it to vapour, which rises and mixes with oxygen. Glowing soot gives the flame its golden light.</p>
     <dl>
+      <div><dt>Airflow solver</dt><dd id="backend"></dd></div>
       <div><dt>Wax burned</dt><dd id="wax"></dd></div>
       <div><dt>Heat release</dt><dd id="heat"></dd></div>
       <div><dt>Melt pool</dt><dd id="pool"></dd></div>
@@ -57,8 +84,8 @@
       <div><dt>Carbon dioxide released</dt><dd id="co2"></dd></div>
       <div><dt>Water vapour released</dt><dd id="water"></dd></div>
     </dl>
-    <p>This model starts at a steady burn in still air at 20 °C. It uses <a href="https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=101159" target="_blank" rel="noopener">NIST measurements</a> for a 21 mm candle and tracks how paraffin vapour (C₂₄H₅₀), oxygen, heat and soot mix as they rise.</p>
-    <p>Heat from the flame melts more wax. The pool starts nearly full and can spill over the rim. Wick flow, cooling and soot chemistry are approximate. Smoke contrast is enhanced so you can see the wisps.</p>
+    <p>Drag slowly for a draft or trace a circle to stir the air. Swipe quickly across the wick to blow it out. Play relights a usable wick. Speed controls wax time while air moves in real time.</p>
+    <p>The room starts at 20 °C with a warm pool. The 3D air and wax grids use a simplified flame model around each wick. The paraffin reference uses <a href="https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=101159" target="_blank" rel="noopener">NIST measurements</a>. Wax blends, wick flow and blowout thresholds are estimates. Smoke contrast is enhanced.</p>
   </dialog>
 </body>
 </html>

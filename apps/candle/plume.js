@@ -1,12 +1,7 @@
 // Steady axisymmetric boundary-layer model, SI units. March upward along
 // stream tubes. Each cell carries a known mass flux, so its radius changes
 // with thermal expansion and buoyant acceleration. No axial diffusion.
-export const fuel = {
-  mass: 24*12.011 + 50*1.008,
-  heat: 43.8e6, rate: .000105/60, radiation: .17
-};
 export const air = { oxygen: .232, temperature: 293, density: 1.204 };
-const oxygenRatio = 36.5*31.998 / fuel.mass;
 const carbonOxygen = 31.998/12.011;
 const carbonHeat = 32.8e6;
 const cp = 1680; // effective heat capacity of the hot mixture
@@ -16,7 +11,10 @@ const dz = .00025;
 const count = 72;
 const vector = () => new Float64Array(count);
 
-export function solve(rate) {
+export function solve(rate, fuel) {
+  const [C,H,O] = fuel.formula;
+  const molarMass = C*12.011 + H*1.008 + O*15.999;
+  const oxygenRatio = (C+H/4-O/2)*31.998/molarMass;
   const mass = vector(), radius = vector(), density = vector();
   const vapor = vector(), oxygen = vector(), soot = vector(), energy = vector();
   const conductance = vector(), upper = vector(), inverse = vector();
@@ -85,7 +83,7 @@ export function solve(rate) {
       // Mixing-limited partial oxidation. Reserve carbon in hot, rich
       // cells. Its oxygen demand and heat are deferred until it oxidises.
       const rich = Math.exp(-oxygen[i]/.015);
-      const yieldC = .024*rich*inception**2*Math.max(0,Math.min(1,(T-850)/400));
+      const yieldC = fuel.soot*rich*inception**2*Math.max(0,Math.min(1,(T-850)/400));
       const demand = oxygenRatio-carbonOxygen*yieldC;
       const reacted = Math.min(vapor[i],oxygen[i]/demand);
       vapor[i] -= reacted;
@@ -122,7 +120,7 @@ export function solve(rate) {
     rate, rows, feedback, smoke, unburned, tip:tip.z*1000, speed:tip.speed, transit:tip.time,
     heat: oxidized*fuel.heat-smoke*carbonHeat,
     oxygen: oxidized*oxygenRatio-smoke*carbonOxygen,
-    co2: (oxidized*24/fuel.mass-smoke/12.011)*44.009,
-    water: oxidized*25*18.015/fuel.mass
+    co2: (oxidized*C/molarMass-smoke/12.011)*44.009,
+    water: oxidized*H*.5*18.015/molarMass
   };
 }

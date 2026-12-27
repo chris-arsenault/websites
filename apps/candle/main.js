@@ -1,11 +1,15 @@
-import { burn, duration } from './physics.js';
-import { draw, ready } from './scene.js';
+import { Simulation } from './physics.js';
+import { defaults } from './stock.js';
+import { draw, ready, point } from './scene.js';
+import { gpuFlow } from './gpu.js';
+import { edit, onCast } from './editor.js';
 
 const $ = selector => document.querySelector(selector);
 const play = $('#play'), zoom = $('#zoom'), full = $('#full'), speed = $('#speed');
-const speeds = $('#speeds'), dialog = $('dialog');
-let elapsed = 0, rate = 1, paused = false, closeUp = false, magnification = 0;
-let last = 0, dirty = true, smokeTime = 0, cooling = 0;
+const speeds = $('#speeds'), dialog = $('#model'), settings = $('#settings');
+const room = $('#room'), hint = $('#hint');
+let state = new Simulation(defaults), rate = 1, paused = false, closeUp = false, magnification = 0;
+let last = 0, dirty = true, gpu = null, dragging;
 
 function toggle(button, active, label) {
   button.classList.toggle('active', active);
@@ -15,17 +19,31 @@ function toggle(button, active, label) {
 
 function pause(value) {
   paused = value;
-  toggle(play, paused, elapsed === duration ? 'Start again' : paused ? 'Resume' : 'Pause');
+  toggle(play, paused || !state.lit, !state.lit ? state.canLight ? 'Relight' : 'Start again' : paused ? 'Resume' : 'Pause');
+  dirty = true;
   last = performance.now();
 }
 
 function reset() {
-  elapsed = smokeTime = cooling = 0;
+  state = new Simulation(state.config);
+  hint.hidden=true;
   dirty = true;
   pause(false);
 }
 
-play.onclick = () => elapsed === duration ? reset() : pause(!paused);
+play.onclick = () => {
+  if(state.lit) return pause(!paused);
+  if(!state.canLight) return reset();
+  state.relight();
+  hint.hidden=true;
+  pause(false);
+};
+$('#edit').onclick=()=>edit(state.config);
+onCast(config=>{
+  state=new Simulation(config);
+  hint.hidden=true;
+  pause(false);
+});
 $('#reset').onclick = reset;
 zoom.onclick = () => {
   closeUp = !closeUp;
@@ -39,12 +57,31 @@ $('#info').onclick = () => {
   dirty = true;
   dialog.showModal();
 };
-$('#close').onclick = () => dialog.close();
-dialog.onclick = e => {
-  const box = dialog.getBoundingClientRect();
-  if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) dialog.close();
+for (const modal of [settings, dialog]) {
+  modal.querySelector('.close').onclick=()=>modal.close();
+  modal.onclick=e=>{
+    const box = modal.getBoundingClientRect();
+    if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) modal.close();
+  };
+}
+for (const button of document.querySelectorAll('button[aria-label]')) button.title = button.ariaLabel;
+
+room.onpointerdown=e=>{
+  if(!e.isPrimary || e.button!==0 || paused) return;
+  room.setPointerCapture(e.pointerId);
+  dragging=[...point(e.clientX,e.clientY),e.timeStamp];
 };
-for (const button of document.querySelectorAll('button')) button.title = button.ariaLabel;
+room.onpointermove=e=>{
+  if(!room.hasPointerCapture(e.pointerId) || paused) return;
+  const [x,y]=point(e.clientX,e.clientY);
+  const [a,b,t]=dragging;
+  const distance=Math.hypot(x-a,y-b);
+  if(distance<.2) return;
+  const velocity=distance*1000/Math.max(6,e.timeStamp-t);
+  state.strokes.push([a,b,x,y,velocity]);
+  dragging=[x,y,e.timeStamp];
+  if(state.lit) hint.hidden=true;
+};
 
 function menu(open) {
   speeds.hidden = !open;
@@ -70,7 +107,7 @@ document.addEventListener('pointerdown', e => {
   if (!speeds.contains(e.target) && !speed.contains(e.target)) menu(false);
 });
 document.addEventListener('keydown', e => {
-  if (dialog.open) return;
+  if (dialog.open || settings.open) return;
   if (e.key === 'Escape' && !speeds.hidden) {
     menu(false);
     speed.focus();
@@ -81,48 +118,52 @@ document.addEventListener('keydown', e => {
   }
 });
 
-function render(now) {
-  const dt = Math.max(0, now - last)/1000;
-  last = now;
-  if (!paused) {
-    // Keep short-lived wisps visible when the candle is time-lapsed.
-    smokeTime += dt;
-    elapsed = Math.min(duration, elapsed + dt*rate);
-    if (elapsed === duration) pause(true);
-    dirty = true;
-  }
-  if (elapsed === duration && cooling < 8) {
-    smokeTime += dt;
-    cooling += dt;
-    dirty = true;
-  }
-  const target = Number(closeUp);
-  if (magnification !== target) {
-    magnification += (target-magnification) * (1-Math.exp(-dt*11));
-    if (Math.abs(target-magnification)<.001) magnification = target;
-    dirty = true;
-  }
-  if (dirty) {
-    const exposure = rate / 30;
-    const state = burn(elapsed,exposure);
-    draw(state,elapsed,magnification,exposure,smokeTime,cooling);
-    const clock = $('time');
-    const time = new Date(elapsed*1000).toISOString().slice(11,19);
-    if (clock.textContent !== time) clock.textContent = time;
-    if (dialog.open) {
-      $('#wax').textContent = (state.consumed*1000).toFixed(3) + ' g';
-      $('#pool').textContent = state.heat ? (state.wax.temperature-273.15).toFixed(1) + ' °C' : 'Cooling';
-      $('#heat').textContent = state.heat.toFixed(1) + ' W';
-      for (const id of ['oxygen','co2','water']) {
-        $('#' + id).textContent = (state[id]*1e6).toFixed(2) + ' mg/s';
-      }
+function readings() {
+  const clock = $('time');
+  const time = new Date(state.elapsed*1000).toISOString().slice(11,19);
+  if(clock.textContent!==time) clock.textContent=time;
+  if(!dialog.open) return;
+  $('#backend').textContent=gpu?'3D · WebGPU':'3D · CPU';
+  $('#wax').textContent=(state.wax.burned*state.wax.density*1000).toFixed(3)+' g';
+  $('#pool').textContent=state.lit ? state.wax.temperature.toFixed(1)+' °C' : 'Cooling';
+  $('#heat').textContent=state.total('heat').toFixed(1)+' W';
+  for(const id of ['oxygen','co2','water']) $('#'+id).textContent=(state.total(id)*1e6).toFixed(2)+' mg/s';
+}
+
+async function render(now) {
+  const dt = Math.min(.1,Math.max(0,now-last)/1000);
+  last=now;
+  if (!paused && !settings.open && dt>0) {
+    const current=state, lit=current.lit;
+    const step=current.step(dt,rate);
+    if(lit && !current.lit) {
+      pause(false);
+      hint.hidden=false;
+      hint.querySelector('span').textContent=current.canLight?'Press play to relight':'Press play to start again';
     }
-    dirty = false;
+    if(gpu) {
+      try { await gpu(current.flow,step); }
+      catch(error) { console.warn(error); gpu=null; current.flow.advance(step); }
+    } else current.flow.advance(step);
+    dirty=true;
+  }
+  const target=Number(closeUp);
+  if(magnification!==target) {
+    magnification+=(target-magnification)*(1-Math.exp(-dt*11));
+    if(Math.abs(target-magnification)<.001) magnification=target;
+    dirty=true;
+  }
+  if(dirty) {
+    draw(state,magnification);
+    readings();
+    dirty=false;
   }
   requestAnimationFrame(render);
 }
 
 window.onresize = () => { dirty = true; };
+gpuFlow().then(run=>{gpu=run;dirty=true;}).catch(error=>console.warn(error));
 await ready;
+draw(state,0);
 last = performance.now();
 requestAnimationFrame(render);

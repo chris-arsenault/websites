@@ -1,7 +1,7 @@
 * { box-sizing: border-box }
 :root { color-scheme: dark; --gold: #ffd190; --edge: #ffebcc38 }
 body { margin: 0; overflow: hidden; color: #fff3dd; background: #110b08; font: 15px system-ui, sans-serif }
-canvas { position: fixed; inset: 0; width: 100%; height: 100% }
+#room { touch-action: none; position: fixed; inset: 0; width: 100%; height: 100% }
 header, nav, h1, button, #controls { display: flex; align-items: center }
 header {
   position: fixed; top: max(env(safe-area-inset-top), 30px); left: 3%; right: 3%;
@@ -39,7 +39,7 @@ time { border-inline: 1px solid var(--edge); padding: 0 19px; font: 16px/23px ui
 #speeds button[aria-pressed=true] { color: var(--gold); background: #ffd19018 }
 dialog { color: inherit; background: #1c1410f5; max-width: min(440px,92vw); max-height: 90dvh; border-radius: 24px; padding: 30px }
 dialog::backdrop { background: #0006 }
-#close { position: absolute; top: 16px; right: 16px }
+.close { position: absolute; top: 16px; right: 16px }
 p { margin: 16px 0 0; line-height: 1.55; color: #e5d6c6 }
 a, dd { color: var(--gold) }
 dl { padding-block: 12px; border-block: 1px solid var(--edge) }
@@ -54,4 +54,37 @@ dd { font-variant-numeric: tabular-nums; margin: 0; white-space: nowrap }
   dialog { padding: 22px; font-size: 14px }
   #controls { bottom: max(14px,env(safe-area-inset-bottom)); height: 58px; padding: 6px }
   time { padding: 0 12px }
+}
+#hint:not([hidden]) {
+  position: fixed; bottom: max(14px,env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; color: #f1d9bb; white-space: nowrap;
+  text-shadow: 0 1px 4px #000; font-size: 13px; pointer-events: none;
+}
+#hint svg { width: 17px; height: 17px }
+#controls { bottom: max(49px,env(safe-area-inset-bottom)) }
+#settings { width: 414px }
+form { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; margin-top: 18px }
+form label { color: #e5d6c6; font-size: 13px }
+select, input { display: block; width: 100%; margin: 6px 0 0; color: #fff4e1; font: inherit; font-size: 15px; accent-color: var(--gold) }
+select { padding: 8px; background: #30231c; border-radius: 9px; border: 1px solid var(--edge) }
+input { height: 36px }
+output { float: right; color: var(--gold) }
+form button, #plan, small { grid-column: 1/-1; justify-self: center }
+#plan {
+  width: min(200px,45vw,30dvh); height: auto; cursor: grab; touch-action: none;
+  border-radius: 18px; background: #100b0877; border: 1px solid #ffebcc18;
+}
+#plan:active { cursor: grabbing }
+small { margin-top: -6px; text-align: center; color: #dec5a7 }
+#error { color: #ffb186 }
+form button { width: 100%; border-radius: 24px; background: var(--gold); color: #271408; font-weight: 550 }
+form button:hover, form button:focus-visible { background: #ffe2b6 }
+@media(max-width:365px) {
+  nav button { width: 34px; height: 34px }
+  h1 { font-size: 20px }
+  .mark { width: 17px }
+}
+@media(max-height:620px) {
+  #hint:not([hidden]) { display: none }
+  #controls { bottom: 10px }
 }

@@ -1,116 +1,256 @@
-import { air, fuel } from './plume.js';
+import { footprint, stocks } from './stock.js';
 
-// Volumes in mm³ of solid-equivalent paraffin. Thermal properties are
-// representative values from Table 1 in Hamins et al. (2005).
-const density = 847e-9; // kg/mm³
-const face = Math.PI*10.5**2;
-const poolArea = 235; // mm²
-const meltingPoint = 333;
-const fusion = 155e3 + 2604*(meltingPoint-air.temperature); // J/kg, heating + fusion
-const liquidCp = 2981;
-// Small empirical correction about the reference wick operating point.
-export const wickRate = T => fuel.rate*(1+.003*(T-356));
-const full = 360;
-const initial = full - .55;
-const bottom = 3.6;
-const head = 8; // volume held by surface tension at the leading bead
-// Local defects in the lip. Position across the face, volume released
-// before repinning, and film cross section left on the way down.
-const outlets = [
-  [-6.2, 78, .44], [3.8, 25, .64], [8.5, 63, .49],
-  [-3.8, 15, .72], [7.3, 19, .73], [-8.6, 32, .55]
-];
+// A column contains 2 mm deep finite volumes of 1 mm² area. Store
+// specific enthalpy as an equivalent temperature, including the latent
+// interval at the melt point. Mobile liquid is a free surface above it.
+export const N = 27, R = (N-1)/2, plane = N*N;
+const layers = 34, depth = 2, base = 14;
+const index = (x,z) => Math.round(x)+R + (Math.round(z)+R)*N;
+const neighbours = [-1,1,-N,N];
+const clamp = (n,a,b) => Math.max(a,Math.min(b,n));
 
-// Evaluate a run from its cumulative discharge. The meniscus must build
-// a bead before it can travel. Wax behind the bead adheres to the wall.
-// As the rim recedes it melts the tops of old trails back into the pool.
-function run(event, time, top) {
-  const { start, x, volume, film, origin, rate } = event;
-  const released = Math.min(volume, (time - start) * rate);
-  const height = Math.max(bottom, origin - Math.max(0, released - head) / film);
-  const coating = (origin - height) * film;
-  const excessTime = Math.max(0, time - start - volume / rate);
-  const arriving = height === bottom ? Math.max(0, released - coating - head) + excessTime*rate : 0;
-  const bead = Math.min(released, Math.max(0, head - arriving),
-    time < start + volume / rate ? head : Math.max(0, (top - height) * 6));
-  const onWall = Math.max(0, top - height) * film + bead;
-  const dish = height === bottom ? released - coating - bead : 0;
-  return { x, height, film, bead, onWall, dish, wet: Math.exp(-excessTime / 12) };
-}
-
-// Falling-film flux per unit width is rho*g*thickness³/(3*viscosity).
-// The outlet width and thickness are estimates for this lip. Convert
-// liquid volume back to solid-equivalent volume for the mass balance.
-function drainage(T) {
-  const viscosity = .005*Math.exp(2800*(1/T-1/356));
-  return 768*9.81*.0002**3*.0016/(3*viscosity)*768/density;
-}
-
-// Integrate the slow thermal history once so jumping to a later time or
-// changing playback speed cannot skip a spill. The pool is well mixed.
-export function waxFlow(combustion, dt = .25) {
-  const events = [];
-  const history = [];
-  function deposits(t, top, trails) {
-    let dish = 0, wall = 0;
-    for (const event of events) {
-      if (event.start > t) break;
-      const trail = run(event, t, top);
-      wall += trail.onWall;
-      dish += trail.dish;
-      if (trails) trails.push(trail);
+export class Wax {
+  constructor(config) {
+    const stock = this.stock = stocks[config.stock];
+    this.density = stock.density*1e-9; // kg per mm³
+    this.latent = stock.latent/stock.cp;
+    this.heat = new Float32Array(plane*layers);
+    this.temp = new Float32Array(plane*layers);
+    this.height = new Float64Array(plane);
+    this.surface = new Float64Array(plane);
+    this.liquid = new Float64Array(plane);
+    this.columns = [];
+    this.edge = [];
+    this.dish = this.burned = this.time = 0;
+    this.trails = [];
+    this.temperature = stock.melt + 23;
+    for (let z=-R+1; z<R; z++) for (let x=-R+1; x<R; x++) {
+      if (!footprint(config,x,z)) continue;
+      const i = index(x,z);
+      const radius = Math.min(...config.points.map(([a,b])=>Math.hypot(x-a,z-b)));
+      // Start with a hot cup, a thin irregular rim and a cooler core.
+      const shoulder = clamp((radius-6)/3,0,1);
+      const solid = 75.6 + 3.2*shoulder + shoulder*(.33*Math.sin(.7*x+.9*z)+.17*Math.sin(x));
+      this.columns.push({i,x,z});
+      this.height[i] = solid;
+      this.liquid[i] = Math.max(0,78-solid);
+      for (let k=0; k<layers; k++) {
+        const d = Math.max(0,solid-base-depth*(k+1));
+        this.heat[i+k*plane] = 20 + (stock.melt-20)*Math.exp(-d/8);
+      }
     }
-    return { wall, dish };
+    for (const c of this.columns) {
+      if (neighbours.some(d=>!this.height[c.i+d])) this.edge.push(c);
+    }
+    // A low spot on the camera-facing lip, just above the pinning threshold.
+    const low = this.edge.filter(c=>c.z>0).sort((a,b)=>Math.abs(a.x+6)-Math.abs(b.x+6))[0];
+    if (low) {
+      for (const {x,z,i} of this.columns) if (Math.hypot(x-low.x,z-low.z)<3.6) {
+        this.height[i] = Math.min(this.height[i],77.63);
+        this.liquid[i] = 78-this.height[i];
+      }
+    }
+    this.updateSurface();
+    this.initial = this.volume();
   }
 
-  let time = 0, melted = 0, consumed = 0, T = 356;
-  let pool = initial;
-  const total = face*60*density;
-  while (melted < total) {
-    history.push({ consumed, melted, T });
-    const top = 78 - melted/(density*face);
-    const { wall,dish } = deposits(time,top);
-    const previous = pool;
-    pool = initial + (melted-consumed)/density - wall - dish;
-    if (pool >= full && previous < full) {
-      const start = time - dt*(pool-full)/(pool-previous);
-      const [x, volume, dryFilm] = outlets[events.length % outlets.length];
-      const lined = events.some(e => e.x === x && e.volume > head + (e.origin-bottom)*e.film);
-      const film = lined ? dryFilm/Math.sqrt(1+Math.floor(events.length/outlets.length)) : dryFilm;
-      const event = { start, origin:top, x, volume, film, rate:drainage(T) };
-      events.push(event);
-      pool -= (time-start)*event.rate;
+  updateSurface() {
+    for (const {i} of this.columns) this.surface[i] = this.height[i]+this.liquid[i];
+  }
+  at(x,z) { return Math.abs(x)>=R || Math.abs(z)>=R ? 0 : this.surface[index(x,z)]; }
+  volume() {
+    return this.columns.reduce((sum,{i})=>sum+this.height[i]-base+this.liquid[i],0);
+  }
+  phase(i,k) {
+    if (base+depth*k >= this.height[i]) return 0;
+    return clamp((this.heat[i+k*plane]-this.stock.melt)/this.latent,0,1);
+  }
+
+  // Thermal diffusion between all six neighbouring faces. A substep
+  // keeps the explicit conduction stencil inside its stability bound.
+  conduct(dt) {
+    const {heat,temp,height,stock:s} = this;
+    const alpha = s.k/(s.density*s.cp)*1e6;
+    for (const {i} of this.columns) {
+      const end = i+plane*Math.ceil((height[i]-base)/depth);
+      for (let j=i; j<end; j+=plane)
+        temp[j] = Math.min(s.melt,heat[j]);
+    }
+    for (const {i} of this.columns) {
+      for (let k=0; k*depth<height[i]-base; k++) {
+        const j=i+k*plane, T=temp[j], y=base+k*depth;
+        let flux = 0;
+        for (let n=0; n<4; n++) {
+          const d = neighbours[n];
+          flux += height[i+d]>y ? temp[j+d]-T : .014*(20-T);
+        }
+        if (k) flux += (temp[j-plane]-T)/4;
+        if (y+depth<height[i]) flux += (temp[j+plane]-T)/4;
+        heat[j] += dt*alpha*flux;
+      }
+    }
+  }
+
+  step(dt, fires) {
+    const {stock:s, height, liquid, density, heat} = this;
+    this.time += dt;
+    this.conduct(dt);
+    let free = 0, net = 0, melted = 0;
+    for (const {i,x,z} of this.columns) {
+      let power = 0;
+      for (const f of fires) {
+        if (!f.lit) continue;
+        const dx = x-f.hotX, dz = z-f.hotZ;
+        // Project radiative feedback over the actual footprint. A tilted
+        // plume moves the hot spot and reduces the intercepted flux.
+        const rise = Math.max(0,this.surface[i]-f.y);
+        const h = Math.max(7,10-rise);
+        const wall = clamp((rise-1)*.43,0,3);
+        power += f.feedback*(.78+wall*.48)*h/(1.95*(dx*dx+dz*dz+h*h)**1.5);
+      }
+      const water = liquid[i];
+      const T = water>0 ? this.temperature :
+        height[i]>base ? this.temp[i+(Math.ceil((height[i]-base)/depth)-1)*plane] : 20;
+      const loss = 1e-6*(9*(T-20)+.9*5.67e-8*((T+273)**4-293**4));
+      const toSolid = water>0 ? Math.max(0,this.temperature-s.melt)*s.k*.001/(water+.9) : power-loss;
+      if (water>0) net += power-loss-toSolid;
+      // A partially melted cell retains its latent heat until the front
+      // reaches the exposed surface. Move mobile melt into the pool.
+      if (height[i]>base) {
+        const k = Math.ceil((height[i]-base)/depth)-1;
+        const j = i+k*plane;
+        const mass = height[i]-base-k*depth;
+        heat[j] += dt*toSolid/(density*s.cp*mass);
+        const amount = mass*this.phase(i,k);
+        if (amount>0) {
+          net += Math.max(0,heat[j]-s.melt-this.latent)*mass*density*s.cp/dt;
+          heat[j] = s.melt;
+          height[i] = Math.max(base,height[i]-amount);
+          liquid[i] += amount;
+          melted += amount;
+        }
+      }
+      free += liquid[i];
+    }
+    // Exchange liquid with the nearest wick. Dry wicks stop burning.
+    for (const f of fires) {
+      if (!f.lit) continue;
+      const demand = f.rate*dt/density;
+      let need = demand;
+      for (const i of f.intake) {
+        const take = Math.min(need,liquid[i]);
+        liquid[i] -= take;
+        need -= take;
+        if (need<=0) break;
+      }
+      this.burned += demand-need;
+      free -= demand-need;
+      f.starved = need>.001 ? (f.starved||0)+dt : 0;
+      if (f.starved > 6 || this.at(f.x,f.z)<18) {
+        f.lit=false;
+        f.spent=true;
+      }
+    }
+    const capacity = Math.max(25,free)*density*s.liquidCp;
+    const sensible = (this.temperature-s.melt)*(capacity-melted*density*s.liquidCp)+net*dt;
+    this.temperature = s.melt + clamp(sensible/capacity,0,52);
+    if (sensible<0 && free>0) {
+      const freeze = Math.min(1,-sensible/(free*density*s.latent));
+      for (const {i} of this.columns) {
+        const amount = Math.min(liquid[i]*freeze,base+depth*layers-height[i]);
+        if (amount<=0) continue;
+        const start = Math.floor((height[i]-base)/depth);
+        height[i]+=amount;
+        liquid[i]-=amount;
+        for(let k=start; k*depth<height[i]-base; k++) heat[i+k*plane]=s.melt;
+      }
     }
 
-    const flame = combustion(wickRate(T));
-    const area = poolArea*1e-6;
-    const depth = .00082 + pool*847/768/poolArea*.001;
-    // One-phase Stefan balance at the moving wax front. Sensible heat
-    // brought up from ambient is included in the effective fusion cost.
-    const conduction = .23*area*Math.max(0,T-meltingPoint)/depth;
-    const meltRate = conduction/fusion;
-    const loss = area*(9*(T-air.temperature)+.9*5.67e-8*(T**4-air.temperature**4));
-    // Estimate the fraction of incident radiation absorbed by the pool.
-    const power = .69*flame.feedback - loss - conduction - meltRate*liquidCp*(T-meltingPoint);
-    const step = Math.min(dt,(total-melted)/meltRate);
-    T += power*step/(pool*density*liquidCp);
-    consumed += flame.rate*step;
-    melted = step < dt ? total : melted + meltRate*step;
-    time += step;
+    // Shallow gravity flow with a no-flux solid boundary. Sweeping in
+    // alternate directions lets separate basins meet when a ridge melts.
+    const relax = Math.min(.5,dt*18/s.viscosity);
+    for (let n=0;n<5;n++) {
+      const sign = n%2===0 ? 1 : -1;
+      for (const {i} of this.columns) {
+        for (let d=sign; Math.abs(d)<=N; d*=N) {
+          const j=i+d;
+          if (!height[j]) continue;
+          const transfer = clamp((height[i]+liquid[i]-height[j]-liquid[j])*relax,-liquid[j],liquid[i]);
+          liquid[i] -= transfer;
+          liquid[j] += transfer;
+        }
+      }
+    }
+    this.updateSurface();
+    this.runoff(dt);
   }
-  history.push({ consumed, melted, T });
 
-  function sample(t) {
-    const i = Math.min(history.length-2, Math.floor(t/dt));
-    const fraction = (t-i*dt)/(Math.min(time,(i+1)*dt)-i*dt);
-    const lerp = key => history[i][key]*(1-fraction) + history[i+1][key]*fraction;
-    const consumed = lerp('consumed'), melted = lerp('melted');
-    const length = Math.max(0,(total-melted)/(density*face));
-    const trails = [];
-    const { wall,dish } = deposits(t,length+18,trails);
-    const pool = initial+(melted-consumed)/density-wall-dish;
-    const wax = { pool, wall, dish, trails, temperature:lerp('T'), level:(pool-full)/poolArea };
-    return { length, consumed, wax };
+  intake(x,z) {
+    return this.columns.filter(c=>Math.hypot(c.x-x,c.z-z)<5)
+      .sort((a,b)=>Math.hypot(a.x-x,a.z-z)-Math.hypot(b.x-x,b.z-z)).map(c=>c.i);
   }
-  return { duration:time, sample };
+
+  runoff(dt) {
+    const {stock:s,liquid,height} = this;
+    const pin = .15*s.tension/.025;
+    const lip = this.edge.reduce((a,b)=>liquid[b.i]>liquid[a.i]?b:a);
+    if (liquid[lip.i] > pin && !this.channel) {
+      // A spill only drains the connected basin above its sill.
+      const intake=[lip.i], visited=new Set(intake);
+      for(const i of intake) for (const d of neighbours) {
+        const j=i+d;
+        if(liquid[j]>0 && !visited.has(j)) {
+          visited.add(j);
+          intake.push(j);
+        }
+      }
+      this.channel = { ...lip, intake, origin:this.surface[lip.i],
+        height:this.surface[lip.i],film:.42*s.viscosity/5,bead:0,volume:0,wet:1,dish:0 };
+      this.trails.push(this.channel);
+    }
+    const run = this.channel;
+    if (run) {
+      const viscosity = s.viscosity*.001*Math.exp(2400*(1/(273+this.temperature)-1/(296+s.melt)));
+      // Gravity-driven laminar film. Contact angle hysteresis pins the
+      // lip again once the available liquid no longer feeds the film.
+      const thickness = Math.min(.2,liquid[run.i]*1.8);
+      const rate = s.liquid*9.81*(thickness*.001)**3*.0016/(3*viscosity)*1e9;
+      const sill = height[run.i]+pin*.37;
+      const available = i=>Math.min(liquid[i],Math.max(0,this.surface[i]-sill));
+      let supply = 0;
+      for (const i of run.intake) supply+=available(i);
+      const fraction = supply>0 ? Math.min(1,rate*dt/supply) : 0;
+      for (const i of run.intake) liquid[i]-=fraction*available(i);
+      run.volume+=fraction*supply;
+      const head = 8*s.tension/.025;
+      run.height = Math.max(3.6,run.origin-Math.max(0,run.volume-head)/run.film);
+      const film = (run.origin-run.height)*run.film;
+      run.bead = Math.min(head,Math.max(0,run.volume-film));
+      if (run.height<=3.6) {
+        this.dish += run.volume-film-run.dish;
+        run.dish = run.volume-film;
+        run.bead = 0;
+      }
+      if (supply<=rate*dt || liquid[run.i]<=pin*.37) {
+        delete run.intake;
+        this.channel = null;
+      }
+      this.updateSurface();
+    }
+    for (const trail of this.trails) {
+      if (trail!==run) trail.wet *= Math.exp(-dt/12);
+      // The receding rim reclaims solidified wax on its way down.
+      const cut = Math.min(trail.origin-trail.height,Math.max(0,trail.origin-this.surface[trail.i]));
+      if ((trail!==this.channel || trail.height<trail.origin) && this.surface[trail.i]<trail.origin) {
+        const reclaimed = this.surface[trail.i]<=trail.height
+          ? trail.volume-trail.dish : cut*trail.film;
+        trail.volume -= reclaimed;
+        trail.origin -= cut;
+        liquid[trail.i] += reclaimed;
+      }
+      trail.onWall = trail.volume-trail.dish;
+    }
+    this.trails=this.trails.filter(t=>t===this.channel || t.volume>0);
+    this.updateSurface();
+  }
 }

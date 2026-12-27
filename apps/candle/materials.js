@@ -1,3 +1,6 @@
+import { footprint } from './stock.js';
+import { N,R } from './wax.js';
+
 // Bake the solid surfaces once, at macro-view resolution. The projection
 // looks slightly down at the melt pool and the turned brass holder.
 const { sqrt, exp, sin, cos, abs, max, min } = Math;
@@ -35,49 +38,6 @@ function surface(width, height, scale, top, shade) {
 
 function relief(x, d) {
   return .10 * sin(x * 2 + d * .6) * bell(d / 7) + .008 * sin(3*x + sin(d/3));
-}
-
-export function rimHeight(x) {
-  return 1.42 + .68 * sin(x * .54) - .28 * cos(x * .98) + .13 * sin(x * 1.85) - slope * sqrt(10.5**2 - x*x);
-}
-
-// The thermal layer follows the descending pool while the solidified
-// drips and the ambient reflection stay fixed relative to the holder.
-function waxPixel(thermal) {
-  return function shade(plot, i, j, x, y) {
-    const radius = 10.5;
-    if (abs(x) >= radius) return;
-    const z = sqrt(radius ** 2 - x*x);
-    const edge = z * slope;
-    const rim = rimHeight(x);
-    if (thermal && y > rim) {
-      const back = edge + 1.42 + z/10 * (.55 * sin(x * .86) - .6 * cos(x * .39)) + .35 * sin(x * .54);
-      if (y > back) return;
-      const rimLight = bell((back - y) / .38);
-      plot(i,j,241 + 28*rimLight,157 + 77*rimLight,52 + 108*rimLight);
-      return;
-    }
-    const d = rim - y;
-    if (thermal) {
-      const top = exp(-d / 13);
-      const transmission = exp(-d / 9) * (.98 + .3*x*x/110);
-      const glint = bell(d / .47) * (42 + 28*cos(x));
-      plot(i,j,195*top+glint,99*top+33*transmission+glint,24*transmission+glint);
-      return;
-    }
-    const h = relief(x,-y);
-    const dx = (relief(x+.04,-y) - h) / .04;
-    const dy = (relief(x,-y-.04) - h) / .04;
-    const nx = x / z - dx, ny = -dy;
-    const norm = Math.hypot(nx,ny,1);
-    const diffuse = max(0, (-.77*nx + .32*ny + .54) / norm);
-    const highlight = max(0, (-.55*nx + .32*ny + .77) / norm) ** 38;
-    const occlusion = 1 - .28 * bell((x-6)/5) - .16 * clamp(-dy);
-    const body = (42 + 72*diffuse + 35*z/10.5 + 38*highlight + 11*h) * occlusion;
-    const bounce = 17 * bell((y+56) / 8);
-    const glint = highlight * 22;
-    plot(i,j,body+bounce+glint,body*.78+glint,body*.46+13*diffuse+glint);
-  };
 }
 
 // A radial section through the holder, from the foot over the rolled
@@ -144,5 +104,119 @@ function brassPixel(plot, i, j, x, y) {
 }
 
 export const holder = surface(76, 28, 12, 21, brassPixel);
-export const candle = surface(24, 72, 16, 6, waxPixel(false));
-export const melt = surface(24, 72, 16, 6, waxPixel(true));
+
+// Orthographic projection down onto the evolving surface. Cache the
+// footprint rays, then resolve visibility from the front to the back.
+const resolution = 12;
+const body = document.createElement('canvas');
+body.width=28*resolution;
+body.height=74*resolution;
+const paint=body.getContext('2d');
+const frame=paint.createImageData(body.width,body.height);
+let rays, cast, updated, active;
+
+function crossSection(config) {
+  const rows=[];
+  for(let i=0;i<body.width;i++) {
+    const x=(i+.5)/resolution-14;
+    const ray=[];
+    for(let j=100;j>=-100;j--) {
+      const z=j/8;
+      if(!footprint(config,x,z)) continue;
+      const u=x+R, v=z+R;
+      const k=Math.floor(u)+Math.floor(v)*N;
+      const a=u%1, b=v%1;
+      ray.push({z,k,weights:[(1-a)*(1-b),a*(1-b),(1-a)*b,a*b]});
+    }
+    // Refine the near face for smooth normals between grid samples.
+    if(ray.length) {
+      let lo=ray[0].z, hi=lo+.125;
+      for(let n=0;n<8;n++) {
+        const mid=(lo+hi)/2;
+        if(footprint(config,x,mid)) lo=mid;
+        else hi=mid;
+      }
+      ray[0].z=lo;
+    }
+    rows.push({x,ray});
+  }
+  return rows;
+}
+
+const corners=[0,1,N,N+1];
+
+export function candle(state) {
+  const {wax,config,fires}=state;
+  const lit=state.lit;
+  if(cast!==wax) {
+    cast=wax;
+    rays=crossSection(config);
+  } else if(active===lit && wax.time-updated<.4) return body;
+  updated=wax.time;
+  active=lit;
+  const color=wax.stock.color, pixels=frame.data;
+  pixels.fill(0);
+  for(let i=0;i<rays.length;i++) {
+    const {x,ray}=rays[i];
+    if (!ray.length) continue;
+    const front=ray[0].z;
+    const normal=((rays[i-4]?.ray[0]?.z??front)-(rays[i+4]?.ray[0]?.z??front))*resolution/8;
+    let row=body.height;
+    let side=true;
+    for(const {k,z,weights} of ray) {
+      let top=0, liquid=0, sum=0;
+      for(let n=0;n<4;n++) {
+        const index=k+corners[n], w=weights[n];
+        if(!wax.height[index]) continue;
+        top+=wax.surface[index]*w;
+        liquid+=wax.liquid[index]*w;
+        sum+=w;
+      }
+      if(!sum) continue;
+      const rim=top/sum-slope*z;
+      const stop=max(0,Math.round((84-rim)*resolution));
+      if(stop>=row) continue;
+      let glint=0, light=0;
+      for(const f of fires) if(f.lit) {
+        light+=exp(-((x-f.hotX)**2+(z-f.hotZ)**2)/330)*min(1.3,f.heat/70);
+        glint+=bell((x-f.x-.55)/1.23)*bell((z-f.z-4)/2.4);
+      }
+      light=min(1.17,light*1.52);
+      const wet=clamp(liquid/sum*5);
+      while(row>stop) {
+        const y=84-(--row+.5)/resolution;
+        const d=rim-y;
+        let r,g,b;
+        if(side) {
+          const h=relief(x,-y);
+          const nx=normal-(relief(x+.04,-y)-h)/.04;
+          const ny=-(relief(x,-y-.04)-h)/.04;
+          const norm=sqrt(nx*nx+ny*ny+1);
+          const diffuse=max(0,(-.77*nx+.32*ny+.54)/norm);
+          const shine=max(0,(-.55*nx+.32*ny+.77)/norm)**38;
+          const shade=(42+72*diffuse+3.3*z+35*shine+11*h)*(1-.28*bell((x-6)/5));
+          const glow=light*exp(-d/13);
+          const spec=22*shine+light*bell(d/.47)*(42+28*cos(x));
+          r=shade+17*bell((y-22)/8)+spec+207*glow;
+          g=.8*shade+spec+132*glow;
+          b=.52*shade+13*diffuse+spec+33*glow;
+        } else {
+          const spec=wet*(165*glint+62*bell((z+6)/.64)+46*bell((z-7)/1.2));
+          const shade=light*(1-.36*wet*bell(z/5));
+          r=132+127*shade+spec;
+          g=98+87*shade-45*wet+spec;
+          b=61+43*shade-39*wet+spec;
+        }
+        const p=4*(row*body.width+i);
+        const grain=4*sin(i*77.3+row*91.7+sin(i*row));
+        pixels[p]=r*color[0]+grain;
+        pixels[p+1]=g*color[1]+grain;
+        pixels[p+2]=b*color[2]+grain;
+        pixels[p+3]=255;
+      }
+      side=false;
+    }
+  }
+  paint.putImageData(frame,0,0);
+  return body;
+}

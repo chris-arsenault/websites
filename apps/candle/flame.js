@@ -6,8 +6,8 @@ import { air } from './plume.js';
 const scale = 6;
 const half = 10*scale;
 const image = document.createElement('canvas');
-image.width = 2*half;
-image.height = 44*scale;
+image.width = 96*scale;
+image.height = 60*scale;
 const ctx = image.getContext('2d');
 const frame = ctx.createImageData(image.width,image.height);
 const cache = new WeakMap();
@@ -20,10 +20,11 @@ function project(solution) {
   const rows = solution.rows;
   const rays = [];
   for (const row of rows) {
-    if (row.z > .0485) break;
+    if (row.z > .0645) break;
     const r = row.radius;
     const light = new Float32Array(half*3);
-    const cells = r.findIndex(value => value >= .010);
+    const limit = r.findIndex(value => value >= .010);
+    const cells = limit<0 ? r.length-1 : limit;
     const edge = new Float64Array(cells);
     for (let i=0; i<cells; i++) edge[i] = ((r[i]+r[i+1])*.5)**2;
     for (let c=0; c<3; c++) {
@@ -61,23 +62,21 @@ function project(solution) {
   return rays;
 }
 
-// Small lateral displacement above the curved wick in otherwise still air.
-export function axis(z,t,exposure) {
-  const sway = (a,w) => a*Math.sin(t*w)*Math.exp(-((exposure*w)**2)/24);
-  return 2.2*(1-Math.exp(-(z-4)/7))+(z/42)**2*(sway(.49,2.6)+sway(.22,5.3));
-}
-
-export function flame(state,t,exposure) {
+export function flame(state) {
   const {a,b,f} = state;
   const left = project(a), right = project(b);
   const pixels = frame.data;
   pixels.fill(0);
   for (let y=0; y<image.height; y++) {
-    const z = 48-(y+.5)/scale;
+    const h = 64-(y+.5)/scale;
+    const z = Math.min(64,h+.18*(state.path[Math.round(h)].z-state.z));
+    if(z<4 || z>state.tip+5) continue;
+    const base = 1-Math.exp(-(((z-4)/.95)**2));
     const v = Math.max(0,(z*.001-a.rows[0].z)/(a.rows[1].z-a.rows[0].z));
     const i = Math.floor(v), fy = v-i;
-    const center = half+axis(z,t-a.rows[i].time,exposure)*scale;
-    for (let x=0; x<image.width; x++) {
+    const low = state.path[Math.floor(z)], high = state.path[Math.ceil(z)];
+    const center = image.width/2+(low.x+(high.x-low.x)*(z%1)-state.x)*scale;
+    for (let x=Math.max(0,Math.floor(center-half)); x<Math.min(image.width,center+half); x++) {
       const u = Math.abs(x-center);
       if (u>=half-1) continue;
       const k = Math.floor(u), fx = u-k;
@@ -87,7 +86,7 @@ export function flame(state,t,exposure) {
         const sample = row => row[j]*(1-fx)+row[j+3]*fx;
         const l = sample(left[i])*(1-fy)+sample(left[i+1])*fy;
         const r = sample(right[i])*(1-fy)+sample(right[i+1])*fy;
-        pixels[p+c] = 255*Math.sqrt(-Math.expm1(-(l*(1-f)+r*f)));
+        pixels[p+c] = 255*Math.sqrt(-Math.expm1(-base*(l*(1-f)+r*f)));
       }
       pixels[p+3] = 255;
     }

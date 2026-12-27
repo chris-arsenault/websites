@@ -1,42 +1,114 @@
-import { solve, fuel } from './plume.js';
-import { waxFlow, wickRate } from './wax.js';
+import { solve } from './plume.js';
+import { Wax } from './wax.js';
+import { feed } from './stock.js';
+import { Flow } from './flow.js';
 
-// Hamins et al., Characterization of Candle Flames, Table 1 and Figs. 6–8.
-// https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=101159
-// Gas crosses the flame in about 0.1 s. Wax responds over many seconds.
-// Interpolate quasi-steady solutions across the wick's operating range.
-const solutions = Array.from({length:9}, (_,i) => solve(fuel.rate*(.96+i*.01)));
+const clamp = (x,low,high)=>Math.max(low,Math.min(x,high));
+const reference = 1.75e-6;
+const fields = ['rate','feedback','heat','oxygen','co2','water','smoke','unburned','tip','speed','transit'];
 
-function combustion(rate) {
-  const index = Math.max(0,Math.min(8,(rate/fuel.rate-.96)*100));
-  const i = Math.min(7,Math.floor(index));
-  const a = solutions[i], b = solutions[i+1], f = index-i;
-  const blend = key => a[key] + f*(b[key]-a[key]);
-  return {
-    a, b, f, rate:blend('rate'), feedback:blend('feedback'), heat:blend('heat'),
-    oxygen:blend('oxygen'), co2:blend('co2'), water:blend('water'),
-    smoke:blend('smoke'), unburned:blend('unburned'),
-    tip:blend('tip'), speed:blend('speed'), transit:blend('transit')
-  };
+// The flame crosses many gas cells before the melt front moves a single
+// voxel. Interpolate steady inner flame solutions at the local supply.
+function chemistry(f,rate,stock,library) {
+  const index = clamp((rate/reference-.3)*10,0,12);
+  const i = Math.min(11,Math.floor(index));
+  const solution = n => library[n] ??= solve(reference*(.3+n*.1),stock);
+  f.a = solution(i);
+  f.b = solution(i+1);
+  f.f = index-i;
+  for(const key of fields) f[key] = f.a[key]+f.f*(f.b[key]-f.a[key]);
 }
 
-const cycle = waxFlow(combustion);
-export const duration = cycle.duration;
+export class Simulation {
+  constructor(config) {
+    this.config = config;
+    this.flow = new Flow();
+    this.wax = new Wax(config);
+    this.library = [];
+    this.time = this.elapsed = this.pending = 0;
+    this.strokes = [];
+    this.fires = config.points.map(([x,z])=>({
+      x,z,y:this.wax.at(x,z),intake:this.wax.intake(x,z),lit:true,cool:0,
+      path:Array.from({length:72},()=>({x,z}))
+    }));
+    for (const fire of this.fires) this.flame(fire,1);
+    this.flow.sources(this.wax,this.fires,0);
+  }
 
-// Prescribed small fluctuations of the wick supply. Use the integrated
-// flow as the time coordinate for the slow wax model.
-const modes = [[.012,2.1],[.008,4.81],[.004,11.2]];
-export function burn(t, exposure = 0) {
-  let integral = t, feed = 1;
-  for (const [a,f] of modes) {
-    integral += a*(1-Math.cos(f*t))/f;
-    feed += a*Math.sin(f*t)*Math.exp(-((f*exposure)**2)/24);
+  get lit() { return this.fires.some(f=>f.lit); }
+  get canLight() { return this.fires.some(f=>!f.spent && f.y>=18); }
+  total(key) { return this.fires.reduce((sum,f)=>f.lit ? sum+f[key] : sum,0); }
+
+  relight() {
+    this.flow = new Flow();
+    this.strokes.length=0;
+    for (const f of this.fires) {
+      f.lit = !f.spent && f.y>=18;
+      if (f.lit) {
+        f.cool=0;
+        this.flame(f,1);
+      }
+    }
+    this.flow.sources(this.wax,this.fires,0);
   }
-  const state = cycle.sample(Math.min(integral,duration));
-  const rate = wickRate(state.wax.temperature)*feed;
-  if (integral >= duration) {
-    return { ...state, heat:0, radiation:0, oxygen:0, co2:0, water:0, smoke:0, unburned:0, rate:0 };
+
+  flame(f,dt) {
+    const {wax,flow,config,time} = this;
+    const core = flow.sample(f.x,f.y+8,f.z);
+    const wind = Math.hypot(core[0],core[2],Math.min(0,core[1]));
+    // Blow-off when the cross-flow removes the hot gas from the wick
+    // faster than it can ignite fresh vapour. Empirical stretch limit.
+    if(wind>750*Math.sqrt(config.diameter/1.5)) {
+      f.lit=false;
+      f.cool=0;
+      return;
+    }
+    const hot = core[3], rich = core[4];
+    let deficit=0;
+    for(const side of [-1,1]) deficit+=flow.sample(f.x+6*side,f.y+9,f.z)[5]/2;
+    const entrainment = clamp(1-.42*deficit/.232-.55*rich+.025*hot/1200,.55,1.03);
+    const flicker = 1+.012*Math.sin(2.1*time)+.008*Math.sin(4.81*time)+.004*Math.sin(11.2*time);
+    chemistry(f,feed(config,wax.stock,wax.temperature)*entrainment*flicker,wax.stock,this.library);
+    // Follow the moving stream tube out from the curved wick. The axial
+    // speed includes the inner buoyant jet and the outer vertical flow.
+    let x=f.x, z=f.z;
+    const response = 1-Math.exp(-dt*36);
+    for (let h=4; h<f.path.length; h++) {
+      const u = flow.sample(x,f.y+h,z);
+      const axial = Math.max(130,f.a.rows[(h-4)*4].speed*1000+.35*u[1]);
+      const adhere = clamp((h-4)/6,0,1);
+      x+=.32*Math.exp(-(h-4)/7)+adhere*clamp(u[0]/axial,-1.25,1.25);
+      z+=adhere*clamp(u[2]/axial,-1,1);
+      const sway=(h/42)**2*(.49*Math.sin(2.6*time)+.22*Math.sin(5.3*time));
+      const p=f.path[h];
+      p.x+=response*(x+sway-p.x);
+      p.z+=response*(z-p.z);
+    }
+    f.hotX=f.path[12].x;
+    f.hotZ=f.path[12].z;
+    f.feedback/=1+((f.hotX-f.x)**2+(f.hotZ-f.z)**2)/230;
   }
-  const gas = combustion(rate);
-  return { ...state, ...gas, radiation:gas.heat*fuel.radiation };
+
+  step(seconds,rate) {
+    const dt = Math.min(seconds,.025);
+    this.time+=seconds;
+    for(const stroke of this.strokes) this.flow.gust(...stroke);
+    this.strokes.length=0;
+    for (const f of this.fires) {
+      if(f.lit) this.flame(f,dt);
+      else f.cool+=seconds;
+    }
+    // Time lapse applies to the burn and thermal mass. Keep gestures and
+    // short-lived smoke on the wall clock at every playback speed.
+    this.pending+=seconds*(this.lit ? rate : 1);
+    while(this.pending>=.08) {
+      const tick=Math.min(.75,this.pending);
+      this.pending-=tick;
+      if(this.lit) this.elapsed+=tick;
+      this.wax.step(tick,this.fires);
+      for(const f of this.fires) f.y=this.wax.at(f.x,f.z);
+    }
+    this.flow.sources(this.wax,this.fires,dt);
+    return dt;
+  }
 }
