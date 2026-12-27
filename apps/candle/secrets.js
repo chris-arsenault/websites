@@ -95,7 +95,7 @@ export function reading(state) {
     v.y+=blend*(target[i].y-v.y);
   }
   const pulse=.5+.5*Math.cos(state.time*1.05);
-  const fold=smooth((p-.06)/.55);
+  const fold=.76+.24*smooth(p/.61);
   return {
     book,cursor,curve:book.curve,
     wick:state.fires.find(f=>f.lit),time:state.time,
