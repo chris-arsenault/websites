@@ -131,6 +131,7 @@ function following() {
   const plan = phrase();
   return state.list[branch() + span()] ?? (state.loop && plan.left === plan.duration ? plan.home : null);
 }
+const commitName = () => (span() ? 'Replace' : branch() < state.list.length ? 'Insert' : 'Lock in');
 const branchKey = () => destination()?.k ?? pendingKey;
 const key = () => (gap() ? pendingKey : state.list[start()].k);
 const current = () => preview ?? (gap() ? null : state.list[start()]);
@@ -470,7 +471,14 @@ function showInfo(el, content, tone = 'var(--gold)') {
   report.innerHTML = (dock.matches ? button('dismiss', 'x', 'Close details') : '') + content;
   report.hidden = false;
   report.scrollTop = 0;
-  if (dock.matches) return;
+  report.classList.remove('high');
+  if (dock.matches) {
+    // Keep the page still and the tapped chord uncovered, so a second tap lands on it.
+    const target = el.getBoundingClientRect();
+    const covered = target.bottom + 12 > report.getBoundingClientRect().top;
+    report.classList.toggle('high', covered && target.top > report.offsetHeight + 20);
+    return;
+  }
   const box = el.getBoundingClientRect();
   const w = report.offsetWidth;
   const h = report.offsetHeight;
@@ -481,19 +489,8 @@ function showInfo(el, content, tone = 'var(--gold)') {
   report.style.left = Math.max(8, Math.min(x, innerWidth - w - 8)) + 'px';
   report.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px';
 }
-// On a direct selection, bring the alternatives above the touch panel.
-// Editing controls and live drags must leave the viewport alone.
-function revealAboveDock(el) {
-  if (!dock.matches || report.hidden || !el) return;
-  const limit = report.getBoundingClientRect().top - 14;
-  const source = el.getBoundingClientRect();
-  const bottom =
-    el.matches('.listen') && tab === 'next'
-      ? Math.min($('#palette').getBoundingClientRect().bottom, source.top + limit - 40)
-      : source.bottom + 24;
-  if (bottom > limit) window.scrollBy(0, bottom - limit);
-}
 report.onclick = (e) => {
+  if (e.target.closest('.dockLock')) return commit();
   if (e.target.closest('button')) hideReport();
 };
 function infoHeading(c, title) {
@@ -547,7 +544,16 @@ function choiceInfo(el, item) {
   const detail = lens !== 'guided' && tab === 'next' ? transition(from, c, to, old) : '';
   showInfo(
     el,
-    infoHeading(c, title) +
+    (dock.matches && c === preview
+      ? '<button class="primary dockLock" aria-label="' +
+        commitName() +
+        ' ' +
+        symbol(c) +
+        '">' +
+        commitName() +
+        '</button>'
+      : '') +
+      infoHeading(c, title) +
       '<p>' +
       reason.why +
       '</p>' +
@@ -973,16 +979,21 @@ function listeningGuide(active, c) {
   const selected = same(c, preview);
   const name = c ? symbol(c) : 'chord';
   const lock = destination() ? 'Use ' + name : 'Lock in ' + name;
-  $('#solo').textContent = selected && previewSide === 'solo' ? lock : (c ? name : 'Chord') + ' alone';
-  $('#pair').textContent = selected && previewSide === 'pair' ? lock : symbol(from) + ' (1 beat) → ' + name;
-  guide.dataset.side = active?.dataset.side ?? '';
+  // On touchscreens these are buttons that replay the draft either way.
+  const locks = selected && !dock.matches;
+  $('#solo').textContent = locks && previewSide === 'solo' ? lock : (c ? name : 'Chord') + ' alone';
+  $('#pair').textContent = locks && previewSide === 'pair' ? lock : symbol(from) + ' (1 beat) → ' + name;
+  $('#solo').disabled = $('#pair').disabled = !preview;
+  guide.dataset.side = active?.dataset.side ?? (dock.matches && preview ? previewSide : '');
 }
 function idleHint() {
   return (
     icon('cursor') +
-    (tab === 'next' && origin()
+    (tab === 'next' && origin() && !dock.matches
       ? '<span>Try either half · Same half again to lock in</span>'
-      : '<span>Click to preview · Click again to lock in</span>')
+      : dock.matches
+        ? '<span>Tap to preview · Tap again to lock in</span>'
+        : '<span>Click to preview · Click again to lock in</span>')
   );
 }
 function renderFocus() {
@@ -999,7 +1010,7 @@ function renderFocus() {
   $('#compare').hidden = !preview || !state.list.length;
   if (!playing) drawMap(preview, true);
   light();
-  const action = span() ? 'Replace' : branch() < state.list.length ? 'Insert' : 'Lock in';
+  const action = commitName();
   $('#reset').hidden = !preview;
   $('#intro p').textContent = preview
     ? 'Click ' + symbol(preview) + ' again to lock it in.'
@@ -1081,7 +1092,6 @@ function choose(c, side = 'solo', forcePreview = false) {
   previewSide = side;
   if (revoice || c.ending) layout();
   renderFocus();
-  if (!forcePreview) revealAboveDock($('.tile[aria-pressed=true]'));
   if (!dock.matches && !forcePreview) inspectPreview();
   if (tab !== 'next') {
     const snippet = [origin(), preview, following()].filter(Boolean);
@@ -1129,7 +1139,6 @@ function select(i, j = i, listen = true) {
   render();
   if (j !== null && listen) {
     audition(state.list[j]);
-    revealAboveDock($('.clip.focus .listen'));
   }
 }
 function adjust(field, value) {
@@ -1291,7 +1300,9 @@ $('#views').onclick = (e) => {
   light();
 };
 let sweep = null,
-  hovered = null;
+  hovered = null,
+  settled = 0;
+for (const side of ['solo', 'pair']) $('#' + side).onclick = () => preview && choose(preview, side, true);
 function sideAt(el, x) {
   if (tab !== 'next' || !origin()) return undefined;
   const box = el.querySelector('.orb').getBoundingClientRect();
@@ -1309,6 +1320,9 @@ function hoverTile(el, x) {
 grid.onpointerdown = (e) => {
   const el = e.target.closest('.tile');
   if (tab !== 'next' || !el || e.button !== 0) return;
+  const touch = e.pointerType === 'touch';
+  // The map has just changed under the finger. Ignore the tail of a rapid tap.
+  if (touch && performance.now() < settled) return;
   const index = +el.dataset.n;
   // An already auditioned chord can be carried across other options.
   // Starting on a fresh chord sweeps through the intervening sounds.
@@ -1318,6 +1332,7 @@ grid.onpointerdown = (e) => {
     index,
     side: sideAt(el, e.clientX),
     moved: false,
+    touch,
     carried: same(candidates[index], preview) ? el : null,
   };
   grid.setPointerCapture(e.pointerId);
@@ -1325,7 +1340,16 @@ grid.onpointerdown = (e) => {
 grid.onpointermove = (e) => {
   const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('.tile');
   if (!sweep) return hoverTile(el, e.clientX);
-  if (Math.hypot(e.clientX - sweep.x, e.clientY - sweep.y) < 8 && !sweep.moved) return;
+  // A thumb rolls as it presses. Allow more travel before a tap becomes a drag.
+  const slop = sweep.touch ? 18 : 8;
+  const dx = Math.abs(e.clientX - sweep.x),
+    dy = Math.abs(e.clientY - sweep.y);
+  if (sweep.scrolling || (Math.hypot(dx, dy) < slop && !sweep.moved)) return;
+  // An upright swipe scrolls the page. Sweep sideways to hear the map.
+  if (sweep.touch && !sweep.carried && !sweep.moved && dy > dx) {
+    sweep.scrolling = true;
+    return;
+  }
   if (sweep.carried) {
     sweep.moved = true;
     sweep.carried.style.translate = e.clientX - sweep.x + 'px ' + (e.clientY - sweep.y) + 'px';
@@ -1335,8 +1359,14 @@ grid.onpointermove = (e) => {
     if (el) sweep.index = +el.dataset.n;
     choose(candidates[sweep.index], 'solo', true);
   }
-  $('#origin').classList.toggle('drop', e.clientX < grid.getBoundingClientRect().left);
+  $('#origin').classList.toggle('drop', droppable() && overOrigin(e));
 };
+// The chords sit above the map on a phone, so only a chosen draft can be dropped there.
+const droppable = () => sweep.carried || !sweep.touch;
+function overOrigin(e) {
+  const box = $('#origin').getBoundingClientRect();
+  return e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom;
+}
 grid.onpointerleave = () => hoverTile(null);
 grid.onfocusin = (e) => light(e.target.closest('.tile'));
 grid.onfocusout = () => light();
@@ -1374,26 +1404,28 @@ function endSweep() {
 grid.onpointercancel = endSweep;
 // Pointer-up already handles the cloud. A synthesized touch click could land on
 // a different chord or the new slot after placement reflows the workspace.
+// Listen on the touched node, which may leave the page before the touch ends.
 grid.addEventListener(
   'touchstart',
   (e) => {
-    if (tab === 'next' && e.target.closest('.tile') && e.cancelable) e.preventDefault();
+    if (tab !== 'next' || !e.target.closest('.tile')) return;
+    e.target.addEventListener('touchend', (end) => end.cancelable && end.preventDefault(), {
+      once: true,
+      passive: false,
+    });
   },
-  { passive: false },
+  { passive: true },
 );
 grid.onpointerup = (e) => {
   if (!sweep) return;
-  const { index, moved, side } = sweep;
+  const { index, moved, side, touch, scrolling } = sweep;
+  if (scrolling) return endSweep();
+  const placed = state;
   if (moved) {
-    const bounds = $('#origin').getBoundingClientRect();
-    if (
-      e.clientX >= bounds.left &&
-      e.clientX <= bounds.right &&
-      e.clientY >= bounds.top &&
-      e.clientY <= bounds.bottom
-    )
-      commit();
-  } else choose(candidates[index], side);
+    if (droppable() && overOrigin(e)) commit();
+  } else if ((touch || dock.matches) && same(candidates[index], preview)) commit();
+  else choose(candidates[index], side);
+  if (touch && state !== placed) settled = performance.now() + 350;
   endSweep();
 };
 grid.onclick = (e) => {
@@ -1854,9 +1886,10 @@ function drag(el, event, onMove, onEnd) {
   const x = event.clientX,
     y = event.clientY;
   let active = false;
+  const slop = event.pointerType === 'touch' ? 12 : 5;
   el.setPointerCapture(event.pointerId);
   el.onpointermove = (e) => {
-    if (!active && Math.hypot(e.clientX - x, e.clientY - y) < 5) return;
+    if (!active && Math.hypot(e.clientX - x, e.clientY - y) < slop) return;
     active = true;
     dragged = true;
     $('#tip').hidden = true;
@@ -1925,11 +1958,15 @@ $('#track').onpointerdown = (e) => {
     axis,
     inv = original.inv;
   const listen = el.querySelector('.listen');
+  // On touchscreens select a chord first, so a swipe over the others can scroll.
+  const touch = e.pointerType === 'touch';
+  const tunable = !touch || el.classList.contains('focus');
   drag(
     listen,
     e,
     (event, dx, dy) => {
       axis ??= Math.abs(dy) > Math.abs(dx) ? 'inversion' : 'move';
+      if (axis === 'inversion' && !tunable) return;
       if (axis === 'inversion') {
         // Cycle in the same order as the editor’s Bass note choices.
         const count = bassNotes.length;
@@ -1966,6 +2003,7 @@ $('#track').onpointerdown = (e) => {
     () => {
       if (axis === 'inversion') {
         if (inv !== original.inv) change((s) => (s.list[i].inv = inv), i, i);
+        else if (touch) select(i);
         else render();
         return;
       }
@@ -2050,11 +2088,11 @@ $('#help').onclick = () =>
   modal(
     'Playing Chordloom',
     `
-  <p><b>Build by ear</b> · On a circle, the left half plays the chord alone. The right half plays the previous chord for one beat, then this chord. Switch halves to compare. Repeat the same half to lock it in. With a keyboard, use Enter or Shift + Enter. Hold and sweep through the map to hear individual chords. Drag a previewed chord onto the left to lock it in.</p>
+  <p><b>Build by ear</b> · On a circle, the left half plays the chord alone. The right half plays the previous chord for one beat, then this chord. Switch halves to compare. Repeat the same half to lock it in. On a touchscreen, tap a circle to hear it and tap it again to lock it in. Use the two buttons above the map to compare. With a keyboard, use Enter or Shift + Enter. Hold and sweep sideways through the map to hear individual chords. Drag a previewed chord onto the left to lock it in.</p>
   <p><b>Piano</b> · Style sets the accompaniment for playback and MIDI export. Change style during playback to hear the same chords with a different rhythm. The circles play plain chords for comparison. Changing the time signature sets new chords to one bar and keeps existing lengths.</p>
   <p><b>Explore another route</b> · Click a chord to try replacements in its place. Select the empty + slot or press Escape to add at the end. A gold Draft marks the chord you’re trying and where it will go. Use Insert before or Insert after to open a gap. Compare Original and Variation to hear each phrase once. The main Play button loops the preview when looping is on. Escape cancels a preview.</p>
   <p><b>Chord color</b> · Select a chord and click its type to try major, minor, diminished or suspended sounds. The numbered buttons change the chord immediately. Click the active number again for the plain chord. Try 7 then 9 for a dominant ninth, or maj7 then 9 for a major ninth. Use add9 or add11 in the editor to add just that note. Undo steps back through what you heard.</p>
-  <p><b>Arrange</b> · Drag a chord up or down to cycle through its inversions. You’ll hear each chord tone take a turn in the bass. Start a drag sideways to move the chord. Drag the grip beside its beat count to change its length. Use its ••• menu or right-click to replace that chord, insert, split or duplicate. Click a chord number to play from there.</p>
+  <p><b>Arrange</b> · Drag a chord up or down to cycle through its inversions. You’ll hear each chord tone take a turn in the bass. On a touchscreen, tap the chord first. Start a drag sideways to move the chord. Drag the grip beside its beat count to change its length. Use its ••• menu or right-click to replace that chord, insert, split or duplicate. Click a chord number to play from there.</p>
   <p><b>Shape a phrase</b> · Shift-click to select a range. Audition, duplicate, move, transpose or stretch the entire phrase. Halving requires whole beats. Escape returns to the end. Space controls playback. Drag the tempo up or down.</p>
   <p><b>Shortcuts</b> · Arrow keys select chords. Shift extends the selection. Alt + arrows move it. Delete removes it. Ctrl or ⌘ with D duplicates, Z undoes, Shift + Z redoes. Press / to search.</p>
   <p>Suggestions use style, neighboring chords, key and phrase position. Roman numerals refer to the major scale. Use Resume on the empty canvas to reopen the last progression saved in this browser.</p>

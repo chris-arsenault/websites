@@ -626,9 +626,9 @@ h1 img{width:32px;height:32px}
 .cloud .tile[data-side] .orb:after{inset:0;opacity:1;border:0;background:linear-gradient(to right,#ffffff1a 50%,transparent 50%);box-shadow:inset 2px 0 0 var(--tone)}
 .cloud .tile[data-side=pair] .orb:after{transform:rotate(180deg)}
 #listening{position:absolute;left:36%;right:0;bottom:9px;display:flex;justify-content:center;gap:22px;font:500 13px var(--display);color:#b9bac4;pointer-events:none}
-#listening span{display:flex;align-items:center;gap:7px}
-#listening span:before{content:'';width:13px;height:13px;border-radius:50%;border:1px solid currentColor;background:linear-gradient(to right,currentColor 50%,transparent 50%)}
-#pair:before{transform:rotate(180deg)}
+#listening button{font:inherit;min-height:0;padding:0;gap:7px;color:inherit;opacity:1}
+#listening button:before{content:'';width:13px;height:13px;border-radius:50%;border:1px solid currentColor;background:linear-gradient(to right,currentColor 50%,transparent 50%)}
+#listening #pair:before{transform:rotate(180deg)}
 #listening[data-side=solo] #solo,#listening[data-side=pair] #pair{color:var(--gold)}
 .stage:has(#listening:not([hidden])){padding-bottom:42px}
 .stage:has(#listening:not([hidden])) #fork{top:calc(50% - 17px)}
@@ -685,6 +685,19 @@ h1 img{width:32px;height:32px}
  #report,#popup:has(.chordEdit){position:fixed;top:auto!important;left:50%!important;bottom:max(7px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(480px,calc(100vw - 14px));box-shadow:0 -8px 35px #06060a88}
  #report{padding:12px 14px;max-height:min(174px,36dvh);border-radius:14px;overflow:auto;pointer-events:auto;overscroll-behavior:contain}
  #report>button{position:absolute;top:5px;right:5px;pointer-events:auto;color:var(--dim)}
+ #report.high{top:max(7px,env(safe-area-inset-top))!important;bottom:auto}
+ #report>.dockLock{top:10px;right:44px;min-height:40px;padding:0 14px;color:#1b1712}
+ #report:has(.dockLock) .infoHead{padding-right:128px;min-height:42px}
+ .linePath{overflow-y:hidden}
+ #listening{pointer-events:auto}
+ #listening button{min-height:36px;padding:0 11px;border:1px solid var(--edge);border-radius:8px}
+ #listening button:disabled{border-color:transparent}
+ .cloud .tile:not([aria-pressed=true]){touch-action:pan-y}
+ .linePath .clip:not(.focus) .listen{touch-action:pan-y}
+ .splice{display:none}
+ .meta .menu,.meta .ruler,.timing .duration,.timing .resize{position:relative}
+ .meta .menu:before,.meta .ruler:before,.timing .duration:before,.timing .resize:before{content:'';position:absolute;inset:-9px -3px 0}
+ .timing .duration:before,.timing .resize:before{inset:0 -2px -10px}
  #report .infoHead{padding-right:22px}
  #report .infoFoot{margin-top:7px;padding-top:6px;font-size:11px}
  #report>p{font-size:12px;margin-top:6px}
