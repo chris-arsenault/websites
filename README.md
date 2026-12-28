@@ -23,6 +23,15 @@ The publish workflow sends `dist/` to Frontier Arcana using its folder layout.
 The scheduled workflow updates the Voltaflora lockfile after upstream CI and
 a local build pass.
 
+## XHG111Delta flight
+
+The flight is an endless descent. `world.size` is the visitor's size in units of
+the first fold and shrinks as they enter smaller chambers. Speed, detail and fog
+all follow it. `explore` finds the next chamber, `face` turns the N-dimensional
+view into it, and `descend` leaves behind folds whose features are beyond the
+horizon by moving the camera through them. `clearance` in JavaScript and `field`
+in the shader follow the same fold, so change both together.
+
 ## XHG111Delta sound
 
 [Fold space](apps/xhg111delta/fold-space.vf) contains the synth, modulation

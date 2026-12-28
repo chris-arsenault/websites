@@ -185,8 +185,10 @@ uniform float origin[${n}];
 uniform vec2 res,tile;
 uniform float opening,reflection;
 uniform int bounces,material;
-uniform float tail,scale,box,innerR,outerR,shift,twist,hue,ink,fov,foil;
-uniform int depth,pattern,units,apparition,countGhost;
+uniform float tail,scale,box,innerR,outerR,shift,hue,ink,fov,foil;
+uniform float zoom,limit,levelBase;
+uniform vec2 pivotFold;
+uniform int pattern,units,apparition,countGhost;
 uniform float opacityGhost,ghostSize,ghostTime;
 uniform vec4 guests[32];
 uniform vec3 upAxis,eastAxis;
@@ -194,11 +196,16 @@ uniform float mirrorShare,refraction;
 uniform highp uint code[16];
 uniform float spill,reach,ledHue,ledOffset,cycle,strength,density,bloom,widthLED,ambient;
 vec3 wire;
+float cells;
 out vec4 color;
 vec3 orbit;
+// p and the returned distance are in units of the visitor's size. zoom is that
+// size in the units of the first fold. Levels coarser than the first fold were
+// already applied to origin and basis by descend().
 float field(vec3 p){
-  // p is relative to the eye. Only the displacement enters the rotation.
   ${each(i=>'float z'+i+'=abs(mod(origin['+i+']+dot(basis['+i+'],p)+2.,4.)-2.);')}
+  // Finest level drawn here, in cells per unit. It relaxes with distance.
+  float lim=limit/(1.+.4*length(p)),ws=zoom;
   ${mode===3?`
   // Nearest even-parity lattice point (D_n). Fold each axis to the
   // nearest multiple of two and correct odd parity at the cheapest axis.
@@ -206,72 +213,74 @@ float field(vec3 p){
   ${each(i=>'z'+i+'=min(z'+i+',2.-z'+i+');')}
   ${sort}
   if(mod(parity,2.)>0.)z0=2.-z0;
-  // Cross-polytope IFS. Reflect into a symmetry chamber, then zoom
-  // toward its largest coordinate. The next chamber can change axis.
-  float inv=1.,dist=100.,branch=0.;
-  for(int j=0;j<12;j++){
+  // Cross-polytope IFS. A body fills in as its level reaches the visitor's
+  // size and dissolves into its children as the visitor becomes smaller.
+  float dist=100.,branch=0.;
+  for(int j=0;j<32;j++){
     ${sort}
     float r=sqrt(${norm});
-    // Beyond the enclosing sphere, later contractions cannot reach the ray.
-    if(r>3.6)return min(dist,(r-2.1)*inv);
-    branch+=.42*z0+.23*z1;
-    float extent=(j==depth-1?2.45:1.43)-1.22*opening;
-    float d=(z0+z1+z2-extent)*.57735*inv;
+    if(r>3.6)return min(dist,(r-2.1)/ws);
+    branch=.5*branch+.42*z0+.23*z1;
+    float grown=clamp(log2(ws*2.)/1.6,0.,1.);
+    float child=clamp(log(lim/(ws*1.78))/.5766,0.,1.);
+    float extent=mix(-.6,mix(2.45,1.43,child)-1.22*opening,grown);
+    float d=(z0+z1+z2-extent)*.57735/ws;
     if(d<dist){
-      dist=d;
-      orbit=vec3(min(z0-z1,z1-z2),.28*float(j)+branch,z1+.47*z2);
-      wire=vec3(z1+.19*branch,z2+.24*z0+.59*branch,float(j)*.525);
+      dist=d;cells=ws;
+      float level=float(j)+levelBase;
+      orbit=vec3(min(z0-z1,z1-z2),.28*level+branch,z1+.47*z2);
+      wire=vec3(z1+.19*branch,z2+.24*z0+.59*branch,level*.525);
     }
-    if(j==depth-1)break;
+    if(child<=0.)break;
     float x=1.78*z0-1.56;
     ${each(i=>i?'z'+i+'*=1.78;':'')}
-    z0=abs(cos(twist)*x-sin(twist)*z1);
-    z1=abs(sin(twist)*x+cos(twist)*z1);
-    inv/=1.78;
+    z0=abs(pivotFold.x*x-pivotFold.y*z1);
+    z1=abs(pivotFold.y*x+pivotFold.x*z1);
+    ws*=1.78;
   }
   return dist;
   `:mode?`
   // Repeated Menger removal. The second-largest coordinate tests the
   // intersection of all but one slab. The bevel uses a second support plane.
-  float best=-1.,freq=1.,level=0.;
-  float rail=0.,border=0.;
-  for(int j=0;j<12;j++){
-    if(j>=depth)break;
+  // The newest level opens from nothing.
+  float best=-100.;
+  for(int j=0;j<24;j++){
+    float grown=clamp(log(lim/ws)/1.0986,0.,1.);
+    if(grown<=0.)break;
     ${sort}
-    float gap=${mode===1?'opening-z1':'(opening*1.28-z1-.60*z2)*.857493'};
-    float d=gap/freq;
+    float gap=${mode===1?'opening*grown-z1':'(opening*1.28*grown-z1-.60*z2)*.857493'};
+    float d=gap/ws;
     if(d>best){
-      best=d;level=float(j);
-      wire=vec3(z0,z2,float(j));
-      rail=z0+z2*.45;
-      border=min(z0-z1,z1-z2);
+      best=d;cells=ws;
+      float level=float(j)+levelBase;
+      wire=vec3(z0,z2,level);
+      orbit=vec3(min(z0-z1,z1-z2),level*.36,z0+z2*.45);
     }
-    if(best>opening*1.28/(freq*3.))break;
+    if(best>opening*1.28/(ws*3.))break;
     ${each(i=>'z'+i+'=abs(mod(z'+i+'*3.+2.,4.)-2.);')}
-    freq*=3.;
+    ws*=3.;
   }
-  orbit=vec3(border,level*.36,rail);
   return best;
-  `:`  float result=-1.,dr=1.,r2=${norm};
-  float nearFold=1.,groove=1.,band=0.;
-  float cs=cos(twist),sn=sin(twist);
-  for(int j=0;j<12;j++){
-    if(j>=depth || r2>64.)break;
+  `:`  float best=-100.,r2=${norm};
+  float cs=pivotFold.x,sn=pivotFold.y;
+  for(int j=0;j<24;j++){
+    if(r2>64.||ws>lim)break;
     ${each(i=>'z'+i+'=abs(2.*clamp(z'+i+',-box,box)-z'+i+');')}
     ${sort}
     r2=${norm};
     float k=scale*max(1.,outerR*outerR/max(r2,innerR*innerR));
-    dr*=k;
-    if(j==0)nearFold=abs(z0-z1);
-    if(j==1)groove=abs(z1-z2);
-    if(j==0){band=z1+.42*z2;wire=vec3(z0+z1*.42,z2+.28*z1,0.);}
+    float level=float(j)+levelBase,here=ws;
+    vec3 o=vec3(z0-z1,.36*level+abs(z1-z2),z1+.42*z2),l=vec3(z0+z1*.42,z2+.28*z1,level);
+    ws*=k;
     float t=cs*z0-sn*z1; z1=sn*z0+cs*z1; z0=t;
-    ${each(i=>'z'+i+'=k*'+(i>3?'tail*':'')+'z'+i+'-(scale-1.)*shift*'+[1,.67,.33,.15,.09,.05,.03,.01][i].toFixed(3)+';')}
+    ${each(i=>'z'+i+'=k*z'+i+'-(scale-1.)*shift*'+(i>3?'tail*':'')+[1,.67,.33,.15,.09,.05,.03,.01][i].toFixed(3)+';')}
     r2=${norm};
-    result=max(result,(sqrt(r2)-2.6)/dr);
+    // The newest level opens from nothing as it comes within reach.
+    float grown=clamp(log(lim*scale/ws)/log(scale),0.,1.);
+    float d=(sqrt(r2)-2.6-6.*(1.-grown))/ws;
+    if(d>best){best=d;cells=here;orbit=o;wire=l;}
   }
-  orbit=vec3(nearFold,groove,band);
-  return result;`}
+  return best;`}
 }
 vec3 spectral(float x){return .53+.52*cos(vec3(0.,4.19,2.09)+x);}
 vec3 sky(vec3 dir){
@@ -304,7 +313,8 @@ vec3 stripColor(vec3 uv,out float crossDist,out float path,out float power){
   float head=smoothstep(0.,.035,run)*(1.-smoothstep(.13,.56,run));
   float pulse=blink?signal(clock+seed):head;
   if(pattern==4)pulse=1.;
-  power=.09+.91*pulse;
+  // Strips fade as their level grows past the visitor.
+  power=(.09+.91*pulse)*smoothstep(.1,.55,cells);
   float a=ledHue+6.283185*(seed+.03*row+.15*level+.045*along);
   vec3 tint=pow(max(vec3(0.),spectral(a)),vec3(3.));
   tint/=max(.001,max(tint.r,max(tint.g,tint.b)));
@@ -315,7 +325,7 @@ vec3 lamps(vec3 uv,float pixel,out float recess,out vec3 wash){
   vec3 tint=stripColor(uv,crossDist,path,power);
   // Narrow near-field response of a recessed diffuser on its own panel.
   wash=tint*power*exp(-crossDist*6./reach)*(1.-smoothstep(.34,.5,crossDist))*.38*sqrt(widthLED);
-  float footprint=clamp(pixel*density*exp2(1.585*level),.001,.45);
+  float footprint=clamp(pixel*density*cells,.001,.45);
   float size=.022*widthLED,aa=max(footprint,.004);
   float strip=(1.-smoothstep(max(0.,size-aa),size+aa,crossDist))*min(1.,size/aa);
   float halo=exp(-crossDist*14./bloom);
@@ -332,9 +342,9 @@ vec3 lamps(vec3 uv,float pixel,out float recess,out vec3 wash){
 
 // Gather neighboring emitters in the actual camera slice. Each cone stops
 // at the first obstruction. Filter the thin source across its footprint.
-vec3 irradiance(vec3 x,vec3 N,float eps,float level){
+vec3 irradiance(vec3 x,vec3 N,float eps){
   vec3 total=vec3(0.);
-  float radius=reach*1.65*exp2(-.8*level);
+  float radius=reach*1.65*pow(max(1.,cells),-.505);
   float bias=clamp(2.*eps,.00006,.005*radius);
   vec3 T=normalize(cross(N,abs(N.z)<.95?vec3(0,0,1):vec3(0,1,0)));
   vec3 B=cross(N,T);
@@ -347,7 +357,7 @@ vec3 irradiance(vec3 x,vec3 N,float eps,float level){
       if(d<.32*t){
         float dist,path,power;
         vec3 tint=stripColor(wire,dist,path,power);
-        float cone=t*density*exp2(1.585*wire.z);
+        float cone=t*density*cells;
         float width=min(.44,.085+.24*cone);
         float flux=exp(-dist*dist/(width*width))*.14/width;
         float falloff=1.-smoothstep(0.,radius,t);
@@ -466,6 +476,8 @@ vec3 trace(vec3 ray){
   vec3 rgb=vec3(0),start=vec3(0),primary=ray;
   mat3 unfold=mat3(1.);
   float weight=1.,travel=0.,bias=.003;
+  // Rounding in the fold coordinates, seen at the visitor's size.
+  float grain=max(.000004,3.e-7/zoom);
   for(int bounce=0;bounce<=3;bounce++){
     float t=bias,eps=.00001;
     int steps=0;
@@ -478,15 +490,15 @@ vec3 trace(vec3 ray){
       for(int i=0;i<156;i++){
         x=start+t*ray;
         float d=abs(field(x));
-        eps=max(.000004,(travel+t)*fov*.32/res.y);
+        eps=max(grain,(travel+t)*fov*.32/res.y);
         if(pass==0)steps=i;
         if(d<eps){hit=true;break;}
         t+=d*${mode?'0.97':'0.8'};
-        if(t>22. || (bounce>0 && i>=95))break;
+        if(t>12. || (bounce>0 && i>=95))break;
       }
       if(pass==1||apparition==0||countGhost==0||opacityGhost<=0.)break;
       vec3 offset;float pivot;
-      intrude(start,ray,hit?t:22.,bounce,primary,travel,unfold,rgb,weight,offset,pivot);
+      intrude(start,ray,hit?t:12.,bounce,primary,travel,unfold,rgb,weight,offset,pivot);
       if(dot(offset,offset)<1.e-11)break;
       start+=pivot*ray;
       travel+=pivot;
@@ -498,6 +510,7 @@ vec3 trace(vec3 ray){
     }
     if(!hit){rgb+=weight*sky(ray);break;}
     vec3 o=orbit,local=wire;
+    float own=cells;
     vec2 k=vec2(1,-1)*eps*.85;
     vec3 g=k.xyy*field(x+k.xyy)+k.yyx*field(x+k.yyx)+k.yxy*field(x+k.yxy)+k.xxx*field(x+k.xxx);
     vec3 N=length(g)>.0000001?normalize(g):-ray;
@@ -520,15 +533,16 @@ vec3 trace(vec3 ray){
     vec3 emission=vec3(0);
     if(pattern!=0){
       vec3 wash;
+      cells=own;
       emission=lamps(local,eps*1.6,recess,wash);
       float sheen=pow(max(0.,dot(N,normalize(light-ray))),36.);
       lit=(ambient*lit+.095*sheen+.042*rim)*(1.-recess);
       if(spill>0.&&strength>0.){
-        vec3 incoming=wash+irradiance(x,N,eps,local.z);
+        vec3 incoming=wash+irradiance(x,N,eps);
         lit+=spill*strength*incoming*(.72+.28*dye)*(.4+.6*edge)*(1.-recess);
       }
     }
-    float fog=exp(-.082*t);
+    float fog=exp(-.082*t)*(1.-smoothstep(5.,11.,t+travel));
     rgb+=weight*(1.-fog)*sky(ray);
     weight*=fog;
     // Light leaves the inlay before the backing's mirror response is applied.
@@ -632,7 +646,7 @@ function sample(seq,time){
 }
 function setPose(p){
  for(const k in defaults)cfg[k]=p[k];
- centers={};eye=p.origin.slice(0,cfg.n);yaw=p.yaw;pitch=p.pitch;phase=p.phase;auto=!!p.cruise;
+ centers={};eye=p.origin.slice(0,cfg.n);yaw=p.yaw;pitch=p.pitch;phase=p.phase;auto=!!p.cruise;settle(1);
 }
 function validateTape(seq){
  if(!seq||!Number.isFinite(seq.seconds)||seq.seconds<1||seq.seconds>120||!fpsChoices.includes(seq.fps)||!Number.isInteger(seq.turns)||abs(seq.turns)>8||!['smooth','linear'].includes(seq.curve)||!seq.tracks||typeof seq.tracks!=='object'||Array.isArray(seq.tracks))throw Error('Invalid timeline');
@@ -923,20 +937,20 @@ lens:'M2 6h6l2-3h4l2 3h6v14H2Z M16 13a4 4 0 1 0-8 0 4 4 0 1 0 8 0',
 reset:'M4 4v6h6M4 10a8 8 0 1 1 1 7',move:'M4 16l8-9 8 9'};
 function icon(name){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[name]+'"/></svg>'}
 const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false});
-const defaults={apparition:4,mirrorShare:.32,refraction:1,opacityGhost:.28,frequencyGhost:.54,ghostSize:1,pattern:1,spill:1,reach:1,strength:1.15,ambient:.66,density:3.2,bloom:1,widthLED:1,ledHue:150,ledOffset:0,roll:0,mode:1,quality:0,opening:.67,material:1,reflection:.34,bounces:1,n:4,tail:.42,depth:7,scale:3.25,box:1.1,innerR:.4,outerR:.9,shift:1.08,twist:.12,
+const defaults={apparition:4,mirrorShare:.32,refraction:1,opacityGhost:.28,frequencyGhost:.54,ghostSize:1,pattern:1,spill:1,reach:1,strength:1.15,ambient:.66,density:3.2,bloom:1,widthLED:1,ledHue:150,ledOffset:0,roll:0,mode:1,quality:0,opening:.67,material:1,reflection:.34,bounces:1,n:4,tail:.42,depth:3,scale:3.25,box:1.1,innerR:.4,outerR:.9,shift:1.08,twist:.12,
  rate:12,tilt:.6,speed:.18,hue:215,ink:1,foil:1,fov:87};
 const presets=[{depth:3,hue:15}, {mode:2,depth:3,material:2,hue:245,opening:.74,tilt:.84,rate:8}, {mode:0}, {mode:0,scale:3.8,box:1,shift:1.13,twist:-.15,hue:35,tilt:.92,foil:1.35},
  {mode:0,n:5,scale:3.5,shift:1.26,box:.98,twist:.28,hue:184,foil:.42,rate:-9},
  {mode:0,n:4,scale:3.68,shift:1.08,box:1.1,innerR:.56,outerR:1.13,twist:.03,hue:301,rate:17,foil:1.55},
  {mode:2,n:4,depth:2,material:2,reflection:.42,bounces:1,rate:10,tilt:.83,opening:.76,
   hue:235,fov:91,ambient:.2,strength:1.9,density:3.2,bloom:1.35,widthLED:1.25,ledHue:225},
- {mode:3,n:4,depth:5,twist:.31,opening:.62,rate:7,tilt:.77,speed:.24,material:1,reflection:.28,
+ {mode:3,n:4,depth:4,twist:.31,opening:.62,rate:7,tilt:.77,speed:.24,material:1,reflection:.28,
   fov:86,ambient:.39,strength:1.5,density:2.15,ledHue:202,hue:244}];
 const groups={
 spirits:{opacityGhost:['Presence',0,1,.01],refraction:['Distortion',0,2,.01],mirrorShare:['Mirror only',0,1,.01],frequencyGhost:['Density',0,1,.01],ghostSize:['Size',.45,1.6,.01,'×']},
 lights:{strength:['Emission',0,3,.05],spill:['Light spill',0,2.5,.05],reach:['Spill distance',.2,2.5,.05],ambient:['Surface brightness',.025,1,.025],density:['Strip density',1,9,.1],widthLED:['Strip width',.3,2.5,.05],bloom:['Glow radius',.2,2.5,.05],ledHue:['Light hue',0,360,1,'°'],ledOffset:['Signal phase',0,1,.01]},
 rays:{reflection:['Reflectivity',0,1,.01],bounces:['Ray bounces',1,3,1]},
-geometry:{opening:['Opening',.4,1.06,.01],depth:['Iterations',2,12,1],scale:['Scale',1.8,5,.01],box:['Box limit',.6,1.5,.01],innerR:['Inner radius',.1,.8,.01],outerR:['Inversion radius',.81,1.65,.01],shift:['Offset',.45,1.85,.01],twist:['Fold twist',-.8,.8,.01,' rad'],tail:['Axes 5–8 scale',.1,1,.01,'×']},
+geometry:{opening:['Opening',.4,1.06,.01],depth:['Detail',2,7,1],scale:['Scale',1.8,5,.01],box:['Box limit',.6,1.5,.01],innerR:['Inner radius',.1,.8,.01],outerR:['Inversion radius',.81,1.65,.01],shift:['Offset',.45,1.85,.01],twist:['Fold twist',-.8,.8,.01,' rad'],tail:['Axes 5–8 scale',.1,1,.01,'×']},
 motion:{rate:['Rotation',-45,45,1,'°/s'],tilt:['Higher-axis rate',0,2,.01,'×'],speed:['Flight speed',.01,1.5,.01]},
 surface:{hue:['Hue',0,360,1,'°'],foil:['Iridescence',0,2.5,.01],ink:['Ink',0,3,.01]},
 camera:{roll:['Camera roll',-180,180,.1,'°'],fov:['Field of view',45,119,1,'°']}};
@@ -971,54 +985,161 @@ function sync(){
  poseControls();
  dirty=true;
 }
-// Signed distance from an N-dimensional point to the nearest wall, matching
-// field() in the shader. Positive values are open space.
-function clearance(point){
- const z=point.map(x=>abs(x-4*Math.round(x/4))),{mode,scale,box,shift,depth,twist,outerR,innerR,opening}=cfg;
- const order=()=>z.sort((a,b)=>b-a),cs=cos(twist),sn=sin(twist);
+// The flight has no fixed scale. world.size is the visitor's size in units of
+// the first fold, and follows the space around them. world.frame carries the
+// camera through folds that have been left behind, world.level counts them.
+const horizon=10;
+let world;
+const newWorld=()=>({size:1,level:0,frame:unit(cfg.n),ghost:[0,0,0]});
+// Clearance the visitor keeps, in units of their own size.
+const elbow=()=>[.45,.55,.55,.6][cfg.mode];
+const offsets=[1,.67,.33,.15,.09,.05,.03,.01];
+// Distance to the limit set around an N-dimensional point, following the orbit
+// as deep as it goes. It is positive everywhere off the fractal dust itself.
+function clearance(point,size=world.size){
+ const z=point.map(x=>abs(x-4*Math.round(x/4))),n=z.length,{mode,scale,box,shift,twist,outerR,innerR,opening,tail}=cfg;
+ const order=()=>{for(let i=1;i<n;i++){const v=z[i];let j=i-1;while(j>=0&&z[j]<v){z[j+1]=z[j];j--}z[j+1]=v}};
+ const square=()=>{let q=0;for(let i=0;i<n;i++)q+=z[i]*z[i];return q};
+ const cs=cos(twist),sn=sin(twist);
  if(mode===3){
-  let odd=0,inv=1,d=100;
-  for(let j=0;j<z.length;j++){if(z[j]>=1)odd^=1;z[j]=min(z[j],2-z[j])}
+  let odd=0,g=1,d=100;
+  for(let j=0;j<n;j++)if(z[j]>=1){odd^=1;z[j]=2-z[j]}
   order();if(odd)z[0]=2-z[0];
-  for(let i=0;i<depth;i++){
+  for(let i=0;i<48;i++){
    order();
-   const r=hypot(...z);
-   if(r>3.6)return min(d,(r-2.1)*inv);
-   d=min(d,(z[0]+z[1]+z[2]-(i===depth-1?2.45:1.43)+1.22*opening)*.57735*inv);
+   const r=Math.sqrt(square());
+   if(r>3.6)return min(d,(r-2.1)/g);
+   const grown=min(1,max(0,Math.log2(g*size*2)/1.6));
+   d=min(d,(z[0]+z[1]+z[2]-(-.6*(1-grown)+(1.43-1.22*opening)*grown))*.57735/g);
    const x=1.78*z[0]-1.56,y=1.78*z[1];
-   for(let j=2;j<z.length;j++)z[j]*=1.78;
-   z[0]=abs(cs*x-sn*y);z[1]=abs(sn*x+cs*y);inv/=1.78;
+   for(let j=2;j<n;j++)z[j]*=1.78;
+   z[0]=abs(cs*x-sn*y);z[1]=abs(sn*x+cs*y);g*=1.78;
   }
   return d;
  }
+ let d=-1,g=1;
  if(mode){
-  let d=-1,freq=1;
-  for(let i=0;i<depth;i++){
+  for(let i=0;i<30;i++){
    order();
-   d=max(d,(mode===1?opening-z[1]:(opening*1.28-z[1]-.6*z[2])*.857493)/freq);
-   if(d>opening*1.28/(freq*3))break;
-   for(let j=0;j<z.length;j++){const x=z[j]*3;z[j]=abs(x-4*Math.round(x/4))}
-   freq*=3;
+   d=max(d,(mode===1?opening-z[1]:(opening*1.28-z[1]-.6*z[2])*.857493)/g);
+   if(d>opening*1.28/(g*3))break;
+   for(let j=0;j<n;j++){const x=z[j]*3;z[j]=abs(x-4*Math.round(x/4))}
+   g*=3;
   }
   return d;
  }
- let dr=1,d=-1;
- for(let i=0;i<depth;i++){
-  if(hypot(...z)>8)break;
-  for(let j=0;j<z.length;j++)z[j]=abs(2*min(box,max(-box,z[j]))-z[j]);
+ for(let i=0;i<30&&square()<=64;i++){
+  for(let j=0;j<n;j++){const x=abs(z[j]);z[j]=abs(2*min(box,x)-x)}
   order();
-  const k=scale*max(1,outerR**2/max(hypot(...z)**2,innerR**2));
-  dr*=k;
-  const a=z[0],b=z[1];
-  z[0]=cs*a-sn*b;z[1]=sn*a+cs*b;
-  for(let j=0;j<z.length;j++)z[j]=k*(j>3?cfg.tail:1)*z[j]-(scale-1)*shift*[1,.67,.33,.15,.09,.05,.03,.01][j];
-  d=max(d,(hypot(...z)-2.6)/dr);
+  const k=scale*max(1,outerR**2/max(square(),innerR**2)),a=z[0],b=z[1];
+  g*=k;z[0]=cs*a-sn*b;z[1]=sn*a+cs*b;
+  for(let j=0;j<n;j++)z[j]=k*z[j]-(scale-1)*shift*(j>3?tail:1)*offsets[j];
+  d=max(d,(Math.sqrt(square())-2.6)/g);
  }
  return d;
 }
+// Leave behind folds whose features are all beyond the horizon. The fractal
+// repeats under its own fold, so the orbit of the eye is an equivalent place
+// one level further in, at full numerical precision.
+const unit=n=>Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>+(i===j)));
+const apply=(m,v)=>m.map(row=>row.reduce((s,x,i)=>s+x*v[i],0));
+// With test set, return how far the point lies inside the coarser folds: the
+// distance to their nearest crease or opening. Only from inside can the flight
+// leave them behind.
+function descend(point=eye,size=world.size,test=false){
+ const {mode,scale,box,shift,twist,outerR,innerR,opening,tail}=cfg,far=horizon*size,n=cfg.n;
+ let z=point.map(x=>x-4*Math.round(x/4));
+ if(mode===1||mode===2){
+  const s=z.map(abs).sort((a,b)=>b-a),gap=(mode===1?opening-s[1]:(opening*1.28-s[1]-.6*s[2])*.857493);
+  if(test)return -gap;
+  if(gap>-far)return false;
+  carry(z.map(x=>3*x-4*Math.round(3*x/4)),null,3,1);
+  return true;
+ }
+ let rows=unit(n),g=1,near=Infinity;
+ const watch=d=>{near=min(near,d/g)};
+ const flip=i=>{z[i]=-z[i];rows[i]=rows[i].map(x=>-x)};
+ const positive=i=>{watch(abs(z[i]));if(z[i]<0)flip(i)};
+ const order=()=>{
+  const o=z.map((_,i)=>i).sort((a,b)=>z[b]-z[a]);z=o.map(i=>z[i]);rows=o.map(i=>rows[i]);
+ };
+ const ordered=()=>{order();for(let i=1;i<n;i++)watch((z[i-1]-z[i])*Math.SQRT1_2)};
+ const turnPair=()=>{
+  const c=cos(twist),s=sin(twist),[a,b]=z,[p,q]=rows;
+  z[0]=c*a-s*b;z[1]=s*a+c*b;rows[0]=p.map((x,i)=>c*x-s*q[i]);rows[1]=p.map((x,i)=>s*x+c*q[i]);
+ };
+ if(mode===3){
+  let odd=0;
+  for(let i=0;i<n;i++){if(z[i]<0)flip(i);if(z[i]>=1){odd^=1;flip(i);z[i]+=2}}
+  order();if(odd){flip(0);z[0]+=2;order()}
+  watch((2-z[0]-z[1])*Math.SQRT1_2);
+ }else for(let i=0;i<n;i++)watch(2-abs(z[i]));
+ for(let level=1;level<=16;level++){
+  if(g*size>(test?.06:.4))return test?near:false;
+  if(mode===3){
+   for(let i=0;i<n;i++)positive(i);
+   ordered();
+   z=z.map(x=>1.78*x);z[0]-=1.56;turnPair();g*=1.78;
+  }else{
+   for(let i=0;i<n;i++){
+    positive(i);watch(abs(z[i]-box));
+    if(z[i]>box){flip(i);z[i]+=2*box}
+    positive(i);
+   }
+   ordered();
+   const r=hypot(...z);
+   watch(abs(r-innerR));watch(abs(r-outerR));
+   let k=scale;
+   if(r<innerR)k*=(outerR/innerR)**2;
+   else if(r<outerR){
+    // Inside the inversion shell the fold bends space. Follow its derivative.
+    if(!test&&horizon**2*size*g>.06*r)return false;
+    k*=(outerR/r)**2;
+    const u=z.map(x=>x/r),dot=rows[0].map((_,c)=>rows.reduce((q,row,i)=>q+row[c]*u[i],0));
+    rows=rows.map((row,i)=>row.map((x,c)=>x-2*u[i]*dot[c]));
+   }
+   turnPair();g*=k;
+   z=z.map((x,i)=>k*x-(scale-1)*shift*(i>3?tail:1)*offsets[i]);
+   watch(2.6-hypot(...z));
+  }
+  if(test)continue;
+  if(near<far)return false;
+  const s=z.map(abs).sort((a,b)=>b-a);
+  if(mode===3?(2-s[0]-s[1])*Math.SQRT1_2>far*g:2-s[0]>far*g){
+   carry(z,rows,g,level);
+   return true;
+  }
+ }
+ return test?near:false;
+}
+function carry(point,rows,g,levels){
+ if(search?.best){
+  const q=search.best.q.map((x,i)=>(x-eye[i])*g);
+  search.best={q:along(point,rows?apply(rows,q):q,1),c:search.best.c*g};
+ }
+ eye=point;world.size*=g;world.level+=levels;
+ if(rows){
+  const columns=world.frame[0].map((_,c)=>apply(rows,world.frame.map(row=>row[c])));
+  world.frame=world.frame.map((_,i)=>columns.map(c=>c[i]));
+ }
+ if(leg){
+  for(const k of ['to','dir','next'])if(rows&&leg[k])leg[k]=apply(rows,leg[k]);
+  leg.to=leg.to.map(x=>x*g);
+  for(const k of ['from','goal','length'])leg[k]*=g;
+ }
+}
+// The visitor's size settles toward the room they have.
+function settle(ease){
+ const room=clearance(eye);
+ if(!(room>0))return;
+ const old=world.size;
+ world.size=min(1.4,max(2e-5,old*Math.exp(ease*Math.log(room/(elbow()*old)))));
+ // Growing bodies must not close over the visitor.
+ if(world.size>old&&clearance(eye)<.4*room)world.size=old;
+}
 function openPoint(){
  if(cfg.mode===3)return [.57,.6,-.8,.04,0,0,0,0].slice(0,cfg.n);
- if(cfg.mode)return Array(cfg.n).fill(0);
+ if(cfg.mode)return [.13,-.09,.21,.07,.05,-.04,.03,.02].slice(0,cfg.n);
  let best=Array.from({length:cfg.n},(_,i)=>i<4?1:0),score=clearance(best);
  if(score>.04)return best;
  for(let i=0;i<128;i++){
@@ -1030,11 +1151,12 @@ function openPoint(){
  if(score<.0001)notify('No open view');
  return best;
 }
-function recenter(){cfg.roll=0;eye=openPoint();phase=.28;yaw=pitch=0;flightTime=0;turn=[0,0];centers={};sync()}
+function recenter(){cfg.roll=0;eye=openPoint();phase=.28;yaw=pitch=0;flightTime=0;leg=null;search=null;centers={};enter();sync()}
+function enter(){world=newWorld();for(let i=0;i<40;i++)settle(.3)}
 function preset(i){sound.restore();cfg={...defaults,...presets[i]};recenter();baseScene=state()}
-const sceneFormat='xhg111delta/8';
+const sceneFormat='xhg111delta/9';
 const sound=FlightSound.connect($('sound'),specs,()=>cfg,notify);
-function state(){return {format:sceneFormat,voltaflora:sound.scene(),drifting,liveLight,timeline:structuredClone(tape),cursor,size:+$('size').value,settings:{...cfg},camera:{origin:eye.slice(),yaw,pitch,phase},cruise:auto}}
+function state(){return {format:sceneFormat,world:structuredClone(world),voltaflora:sound.scene(),drifting,liveLight,timeline:structuredClone(tape),cursor,size:+$('size').value,settings:{...cfg},camera:{origin:eye.slice(),yaw,pitch,phase},cruise:auto}}
 function restore(data){
  if(data?.format!==sceneFormat)throw Error('Unsupported scene format. Expected '+sceneFormat+'.');
  const {settings:s,camera:c}=data;
@@ -1044,20 +1166,28 @@ function restore(data){
  if(!Number.isInteger(data.cursor)||data.cursor<0||data.cursor>=countFrames(seq)||!Number.isInteger(data.size)||!sizes[data.size])throw Error('Invalid playhead');
  for(const [key,limit] of Object.entries({mode:3,quality:3,material:2,bounces:3,apparition:4,pattern:4}))
   if(!Number.isInteger(s[key])||s[key]<0||s[key]>limit)throw Error('Invalid '+key);
- if(!Number.isInteger(s.n)||s.n<3||s.n>8||!Number.isInteger(s.depth))throw Error('Invalid dimensions or iteration count.');
+ if(!Number.isInteger(s.n)||s.n<3||s.n>8||!Number.isInteger(s.depth))throw Error('Invalid dimensions or detail.');
  for(let k in specs){
   let [,a,b]=specs[k];
   if(!Number.isFinite(s[k])||s[k]<a||s[k]>b)throw Error('Invalid '+k);
  }
  if(!Array.isArray(c.origin)||c.origin.length!==s.n||![...c.origin,c.phase,c.yaw,c.pitch].every(x=>Number.isFinite(x)&&abs(x)<1e7))throw Error('Invalid camera');
+ const w=data.world;
+ if(!(w?.size>0)||!Number.isInteger(w.level)||w.frame?.length!==s.n||![...w.frame.flat(),...w.ghost].every(Number.isFinite))throw Error('Invalid scale');
  sound.restore(data.voltaflora);
  cfg=Object.fromEntries(Object.keys(defaults).map(k=>[k,s[k]]));
  drifting=data.drifting;centers={};flightTime=0;liveLight=data.liveLight;tape=structuredClone(seq);cursor=data.cursor;$('size').value=data.size;playing=false;track='all';
  loopRoll=hasKeys()?2*PI*tape.turns*cursor/countFrames():0;
  drawTimeline();
+ world=structuredClone(data.world);leg=null;search=null;
  eye=c.origin.slice();yaw=c.yaw;pitch=c.pitch;phase=c.phase;paused=true;auto=data.cruise===true;sync()
 }
-function basis(dim=cfg.n){
+// Camera axes in N dimensions, carried through the folds left behind.
+function basis(){
+ const m=lens();
+ return world.frame.map(row=>[0,1,2].map(c=>row.reduce((s,x,j)=>s+x*m[j][c],0)));
+}
+function lens(dim=cfg.n){
  const a=cos(yaw),b=sin(yaw),c=cos(pitch),s=sin(pitch),r=cos(phase+loopRoll+cfg.roll*rad),t=sin(phase+loopRoll+cfg.roll*rad);
  let m=[[a*r-b*s*t,-a*t-b*s*r,b*c],[c*t,c*r,s],[-b*r-a*s*t,b*t-a*s*r,a*c]];
  function rotate(i,j,v){
@@ -1097,17 +1227,19 @@ function lightPanel(){
  const dot=countFrames()/(tape.repeats*units);
  $('morseTiming').textContent='Rapid flashes · '+Math.round(dot*1000/tape.fps)+' ms per dot'+(dot<2?' · ⚠':'');
 }
+// Presences keep the visitor's own scale, so they travel in a separate space.
+const ghosts=()=>hasKeys()?eye:world.ghost;
 // Independent, unwrapped 3D lattice. Pack nearby visitors in camera space.
 function visitors(time){
  const {apparition,opacityGhost,frequencyGhost,ghostSize}=cfg;
- const axes=basis(3),upAxis=axes[1],nearby=[],step=.32;
+ const axes=lens(3),upAxis=axes[1],nearby=[],step=.32;
  if(apparition&&opacityGhost&&frequencyGhost){
-  const [x,y,z]=eye.map(v=>Math.floor(v/step));
+  const [x,y,z]=ghosts().map(v=>Math.floor(v/step));
   for(let i=x-2;i<=x+2;i++)for(let j=y-2;j<=y+2;j++)for(let k=z-2;k<=z+2;k++){
    let h=Math.imul(i,73856093)^Math.imul(j,19349663)^Math.imul(k,83492791)^1049;
    function rand(){h=Math.imul(h^(h>>>16),0x45d9f3b)+17|0;return (h>>>0)/4294967296}
    if(rand()>frequencyGhost)continue;
-   const pos=[i,j,k].map((n,a)=>(n+.08+.84*rand())*step-eye[a]);
+   const pos=[i,j,k].map((n,a)=>(n+.08+.84*rand())*step-ghosts()[a]);
    const dist=hypot(...pos);
    if(dist>=.48)continue;
    const v=[0,1,2].map(c=>axes.reduce((s,row,a)=>s+row[c]*pos[a],0));
@@ -1120,7 +1252,7 @@ function visitors(time){
 }
 function uniforms(time=liveLight){
  const {tail,scale,box,innerR,outerR,shift,twist,hue,ink,foil,fov,depth}=cfg;
- return {...visitors(time),...lightUniforms(tape,time),tile:[0,0],opening:cfg.opening,material:cfg.material,bounces:cfg.bounces,reflection:cfg.reflection,tail,scale,box,innerR,outerR,shift,twist,hue:hue*rad,ink,foil,fov:Math.tan(fov*rad/2),depth,basis:basis().flat(),origin:eye.map(x=>x-4*Math.round(x/4)),res:[canvas.width,canvas.height]};
+ return {...visitors(time),...lightUniforms(tape,time),tile:[0,0],opening:cfg.opening,material:cfg.material,bounces:cfg.bounces,reflection:cfg.reflection,tail,scale,box,innerR,outerR,shift,pivotFold:[cos(twist),sin(twist)],hue:hue*rad,ink,foil,fov:Math.tan(fov*rad/2),zoom:world.size,limit:[4,3,3,1.78][cfg.mode]**depth,levelBase:world.level%4096,basis:basis().flat().map(x=>x*world.size),origin:eye.map(x=>x-4*Math.round(x/4)),res:[canvas.width,canvas.height]};
 }
 function render(params=uniforms(),width=canvas.width,height=canvas.height){
  if(!gl)return;
@@ -1141,8 +1273,8 @@ function render(params=uniforms(),width=canvas.width,height=canvas.height){
   if(k==='code')gl.uniform1uiv(l,v);
   else if(k==='guests')gl.uniform4fv(l,v);
   else if(k==='upAxis'||k==='eastAxis')gl.uniform3fv(l,v);
-  else if(['countGhost','apparition','depth','material','bounces','pattern','units'].includes(k))gl.uniform1i(l,v);
-  else if(k==='res'||k==='tile')gl.uniform2fv(l,v);
+  else if(['countGhost','apparition','material','bounces','pattern','units'].includes(k))gl.uniform1i(l,v);
+  else if(k==='res'||k==='tile'||k==='pivotFold')gl.uniform2fv(l,v);
   else if(k==='origin')gl.uniform1fv(l,v);
   else if(k==='basis')gl.uniform3fv(l,v);
   else gl.uniform1f(l,v)
@@ -1156,30 +1288,24 @@ function rotateView(dx,dy){
  yaw+=cos(a)*dx-sin(a)*dy;pitch=min(1.56,max(-1.56,pitch+sin(a)*dx+cos(a)*dy))
 }
 function look(dx,dy){rotateView(dx,dy);dirty=true;poseControls()}
+// The fold itself stays fixed: depth would magnify any change to it. Shapes
+// move through the higher-axis rotation, which turns about the visitor.
 // Each wave starts at the current value. Editing one control moves its
 // center without resetting the motion of the other controls.
 const waves={
- opening:[.09,53],twist:[.075,73],tilt:[.19,65],fov:[9,43],
+ tilt:[.19,65],fov:[9,43],
  hue:[62,89],ledHue:[48,59],foil:[.33,47],strength:[.34,37],
- reflection:[.13,79],bloom:[.32,41],speed:[.055,61],scale:[.12,83]
+ reflection:[.13,79],bloom:[.32,41],speed:[.055,61]
 };
 let drifting=!seed,centers={},flightTime=0;
-const shaping=['opening','twist','scale'];
 function drift(dt){
  for(const [k,[amount,period]] of Object.entries(waves)){
-  if((k==='scale'&&cfg.mode)||(k==='opening'&&!cfg.mode)||(k==='twist'&&[1,2].includes(cfg.mode)))continue;
   if(document.activeElement===$(k)&&looking)continue;
   const w=centers[k]??={base:cfg[k],t:0};
-  const before=cfg[k],room=shaping.includes(k)?clearance(eye):0;
   w.t+=dt;
   const [,lo,hi]=specs[k];
   const v=w.base+amount*sin(2*PI*w.t/period);
   cfg[k]=k==='hue'||k==='ledHue'?wrap(v,360):min(hi,max(lo,v));
-  // Hold a shape change that would close the space around the visitor.
-  if(shaping.includes(k)){
-   const left=clearance(eye);
-   if(left<room&&left<berth()*.6){cfg[k]=before;w.t-=dt}
-  }
   if(!document.body.classList.contains('clean'))refresh(k)
  }
 }
@@ -1195,68 +1321,133 @@ function togglePanel(name){
  $(name+'Toggle').setAttribute('aria-expanded',String(!panel.hidden));
  if(!panel.hidden)$('blocks').scrollTop=panel.offsetTop-$('blocks').offsetTop
 }
-const berth=()=>cfg.mode===3?.05:.16;
-const shifted=(v,step)=>eye.map((x,i)=>x+v[i]*step);
-// Open distance along a view direction, within the visible slice.
-function reachAlong(axes,x,y){
- const l=hypot(x,y,1),v=axes.map(row=>(row[0]*x+row[1]*y+row[2])/l);
- let t=0;
- for(let i=0;i<14&&t<1.6;i++){const d=clearance(shifted(v,t));if(d<.004)break;t+=d}
- return min(t,1.6);
-}
-// Turn toward the longest view as a wall fills the frame.
-let turn=[0,0],side=1;
-function steer(dt){
- const axes=basis(),ahead=reachAlong(axes,0,0),urge=max(0,1-ahead/1.1);
- let x=0,y=0;
- if(urge){
-  const right=reachAlong(axes,.75,0),left=reachAlong(axes,-.75,0);
-  x=right-left;y=reachAlong(axes,0,.75)-reachAlong(axes,0,-.75);
-  if(max(right,left)<.25)x=side;
-  else if(abs(x)>.1)side=Math.sign(x);
-  const l=max(.3,hypot(x,y));x*=urge*.75/l;y*=urge*.5/l;
+// Every chamber of the fractal has smaller chambers opening off it, in all N
+// dimensions. A chamber is a local maximum of clearance. The flight goes from
+// one to the next, and the visitor shrinks to fit along the way.
+let leg=null,search=null;
+const norm=v=>{const l=hypot(...v)||1;return v.map(x=>x/l)};
+const along=(p,v,t)=>p.map((x,i)=>x+v[i]*t);
+// Tightest point of a straight passage, relative to the visitor's size there.
+// Sphere tracing visits all of it, so nothing thin is stepped over.
+function passage(q,room,ratio){
+ const length=hypot(...q);
+ let t=0,margin=1;
+ for(let i=0;i<60&&t<1;i++){
+  const c=clearance(along(eye,q,t)),fit=c/(room*ratio**t);
+  if(fit<.06)return 0;
+  margin=min(margin,fit);t+=.8*c/length;
  }
- const ease=1-Math.exp(-dt*1.6);
- turn=[turn[0]+(x-turn[0])*ease,turn[1]+(y-turn[1])*ease];
- rotateView(turn[0]*dt,turn[1]*dt);
+ return t<1?0:margin;
 }
-// Slide along walls in all N dimensions. The camera keeps its trajectory
-// across cell boundaries and never steps out of open space.
-function glide(v,step){
- const near=clearance(eye),soft=berth(),hard=soft*.3;
- if(near<soft){
-  const h=soft*.02;
-  let g=eye.map((_,i)=>{const p=eye.slice(),q=eye.slice();p[i]+=h;q[i]-=h;return clearance(p)-clearance(q)});
-  const l=hypot(...g)||1;g=g.map(x=>x/l);
-  const into=min(0,v.reduce((s,x,i)=>s+x*g[i],0)),close=min(1,(soft-near)/(soft-hard));
-  const slide=v.map((x,i)=>x-g[i]*into*close+g[i]*close*.5);
-  let best=eye,score=near;
-  for(const [path,scale] of [[slide,1],[slide,.4],[g,1],[g,.3]]){
-   const next=shifted(path,step*scale),d=clearance(next);
-   if(d>=hard){eye=next;return}
-   if(d>score){best=next;score=d}
+// Share of directions that meet structure before the horizon.
+function enclosure(point,c){
+ let hit=0;
+ for(let k=0;k<16;k++){
+  const v=norm(point.map(()=>Math.random()+Math.random()+Math.random()-1.5));
+  let t=c;
+  for(let i=0;i<14&&t<7*c;i++){const d=clearance(along(point,v,t));if(d<.12*c){hit++;break}t+=d}
+ }
+ return .001+(hit/16)**4;
+}
+function explore(tries){
+ const room=clearance(eye),ahead=leg?.dir;
+ // Near the limit of precision, look for a way back out to a larger chamber.
+ const out=world.size<1e-4,widest=out?3:search?.count>300?1.6:.62;
+ search??={best:null,score:0,count:0};
+ for(let k=0;k<tries;k++){
+  search.count++;
+  // A normal direction in N dimensions, biased to where we are heading.
+  let v=norm(eye.map(()=>Math.sqrt(-2*Math.log(1-Math.random()))*cos(2*PI*Math.random())));
+  if(ahead)v=norm(along(v,ahead,.45));
+  // With no chamber close by, look further, then settle for any open passage.
+  const wide=min(3,search.count/300),open=search.count>600;
+  let q=v.map(x=>x*room*(open?.6+1.5*Math.random():1+(1.9+wide)*Math.random())),c=clearance(along(eye,q,1)),step=c*.7;
+  if(c>widest*room)continue;
+  // Climb to the middle of the chamber.
+  for(let i=0;i<9&&!open;i++){
+   const h=max(c*.02,1e-9),at=along(eye,q,1),g=norm(at.map((_,j)=>{const a=at.slice();a[j]+=h;const u=clearance(a);a[j]-=2*h;return u-clearance(a)}));
+   const next=along(q,g,step),d=clearance(along(eye,next,1));
+   if(d>c){q=next;c=d}else step*=.45;
   }
-  eye=best;
-  if(score<=0&&(buried+=step)>.25*cfg.speed+.05){eye=openPoint();buried=0}
-  return
+  const ratio=c/room,length=hypot(...q);
+  if(ratio>widest||ratio<.06||length<.5*room||(open&&ratio<.25))continue;
+  const margin=passage(q,room,ratio);
+  if(margin<(search.count>300?.08:.2))continue;
+  const crease=min(1,max(0,descend(along(eye,q,1),c/elbow(),true)/(.6*c)));
+  const fit=Math.log(ratio/(out?2:.33))/.7,bend=ahead?q.reduce((a,x,i)=>a+x*ahead[i],0)/length:1;
+  let score=min(1,margin*1.8)*(.02+.98*crease)*Math.exp(-fit*fit)*(1.2+bend);
+  // Structure should surround the chamber, not just touch it.
+  if(score>search.score)score*=enclosure(along(eye,q,1),c);
+  if(score>search.score)search={...search,score,best:{q:along(eye,q,1),c}};
  }
- buried=0;
- const next=shifted(v,step);
- eye=clearance(next)>=hard?next:shifted(v,step*.2);
 }
-let buried=0;
-function move(dt){
- if(auto&&!paused){
-  flightTime+=dt;
-  yaw+=dt*(.075*sin(flightTime*.19)+.043*cos(flightTime*.081));
-  pitch=min(1.56,max(-1.56,pitch+dt*.047*cos(flightTime*.14)));
-  steer(dt)
+function depart(){
+ const {q,c}=search.best,to=q.map((x,i)=>x-eye[i]);
+ leg={to,dir:norm(to),from:world.size,goal:c/elbow(),length:hypot(...to),pace:leg?.pace||0};search=null;
+}
+// Turn the whole N-dimensional view, so the path always lies ahead.
+function face(dir,angle){
+ const m=basis(),f=norm(m.map(row=>row[2])),dot=min(1,max(-1,f.reduce((a,x,i)=>a+x*dir[i],0)));
+ const side=along(dir,f,-dot),l=hypot(...side);
+ if(l<1e-5)return;
+ const u=side.map(x=>x/l),a=min(Math.acos(dot),angle(Math.acos(dot))),c=cos(a)-1,s=sin(a);
+ const rows=world.frame,F=rows[0].map((_,j)=>rows.reduce((q,row,i)=>q+f[i]*row[j],0)),U=rows[0].map((_,j)=>rows.reduce((q,row,i)=>q+u[i]*row[j],0));
+ world.frame=rows.map((row,i)=>row.map((x,j)=>x+f[i]*(c*F[j]-s*U[j])+u[i]*(s*F[j]+c*U[j])));
+ // Keep rounding from skewing the view.
+ for(let i=0;i<rows.length;i++){
+  let row=world.frame[i];
+  for(let j=0;j<i;j++){const o=world.frame[j];row=along(row,o,-row.reduce((q,x,k)=>q+x*o[k],0))}
+  world.frame[i]=norm(row)
  }
+}
+function dive(dt){
+ if(!(clearance(eye)>0)||(!search?.best&&search?.count>6000)){recenter();return}
+ // A hand-off through an inversion can bend a passage. Look again from here.
+ if(leg&&clearance(eye)<.1*elbow()*world.size){leg=null;search=null}
+ if(search||!leg||hypot(...leg.to)<.6*leg.length)seek();
+ let ahead=0;
+ if(leg){
+  const left=hypot(...leg.to);
+  // Ease through each chamber while the view turns to the next passage.
+  const swing=.22+.78*min(1,3.2*left/leg.length,.25+3.2*(1-left/leg.length));
+  leg.pace+=(swing-leg.pace)*(1-Math.exp(-dt*3));
+  const step=min(dt*cfg.speed*2.4*leg.pace*world.size,left);
+  eye=along(eye,leg.dir,step);leg.to=along(leg.to,leg.dir,-step);
+  world.ghost=along(world.ghost,lens(3).map(row=>row[2]),step/world.size);
+  const t=min(1,max(0,1-(left-step)/leg.length)),plan=leg.from*(leg.goal/leg.from)**(t*t*(3-2*t));
+  world.size*=Math.exp((1-Math.exp(-dt*3))*Math.log(plan/world.size));
+  // Look into the next passage before entering it.
+  face(leg.next&&t>.7?leg.next:leg.dir,a=>a*(1-Math.exp(-dt*1.3)));
+  if(left-step<1e-3*leg.length&&search?.best&&search.count>=180)depart();
+ }else if(search?.best&&search.count>=60)depart();
+ descend();
+}
+// Choose the next chamber from the end of the current passage.
+function seek(){
+ const here=eye;
+ if(leg)eye=along(eye,leg.to,1);
+ if(!(search?.best&&search.count>=240))explore(leg?6:30);
+ if(leg&&search.best)leg.next=norm(search.best.q.map((x,i)=>x-eye[i]));
+ eye=here;
+}
+// Manual travel is measured in the space at hand. A surface ahead is always
+// the same number of steps away, and it opens up instead of arriving.
+function travel(dir,dt){
+ const step=dt*cfg.speed*max(0,clearance(eye))/elbow(),mix=m=>m.map(row=>row[0]*dir[0]+row[1]*dir[1]+row[2]*dir[2]);
+ const v=mix(basis()),w=mix(lens(3));
+ eye=along(eye,v,step);
+ world.ghost=along(world.ghost,w,step/world.size);
+ settle(1-Math.exp(-dt*1.5));
+ if(!hasKeys())descend();
+}
+function move(dt){
+ if(auto&&!paused&&!hasKeys()){flightTime+=dt;dive(dt);dirty=true;return}
+ leg=null;search=null;
  const down=k=>Number(keys.has(k)||[...held.values()].includes(k));
  if(keys.size)look(dt*(down('arrowright')-down('arrowleft')),dt*(down('arrowup')-down('arrowdown')));
  const a=down('d')-down('a'),b=down('e')-down('q'),f=down('s')?-1:max(down('w'),+(!paused&&auto));
  if(!a&&!b&&!f)return;
- glide(basis().map(row=>(row[0]*a+row[1]*b+row[2]*f)/hypot(a,b,f)),dt*cfg.speed);
+ const l=hypot(a,b,f);travel([a/l,b/l,f/l],dt);
  dirty=true
 }
 let pendingFrame=null,lastDraw=0,lastEdit=0,prev=0,avg=32,quality=480,frames=0,idle=0;
@@ -1372,7 +1563,7 @@ async function exportScene(kind){
  }
  if(kind==='agent'){
   const block=(kind,body)=>'\n\n'+String.fromCharCode(96).repeat(3)+kind+'\n'+body+'\n'+String.fromCharCode(96).repeat(3)+'\n\n';
-  download(file+'.md','# XHG111Delta scene\n\nRender the captured frame in WebGL 2. Use a fullscreen triangle with drawArrays(TRIANGLES, 0, 3), no attributes, no alpha blending. Keep the captured aspect ratio. The eye is an N-dimensional position. Transform only ray displacements with the N×3 basis. Never rotate the eye around a world origin. The scene has no tunnel mask. Mode 3 folds the even-parity lattice into recursive octahedral branches. Preserve unwrapped camera positions for interpolation. Mode 0 uses Mandelbox and kaleidoscopic folds. Modes 1 and 2 remove Menger cells with planar or beveled boundaries. Use fragment(cfg.n,cfg.mode). Secondary rays reflect back into the same field. Distance is estimated across the orbit.\n\n## Scene'+block('json',j)+'Yaw, pitch, phase and twist are radians. Rotation rate is degrees per second. Hue and vertical field of view in settings are degrees. For animation sample scene.timeline at i / frameCount for i from 0 to frameCount minus one. Apply loopRoll = 2 * Math.PI * scene.timeline.turns * i / frameCount. Do not append frame zero. Discrete modes are stepped, quality is preview-only. Use the standalone HTML for complete playback and export code. For a still use the JS functions below with cfg = scene.settings, eye = scene.camera.origin and the three camera angles. Bind res to the drawing buffer size. The basis is a flat list of vec3 rows. Use uniform4fv for guests, uniform3fv for basis, eastAxis and upAxis, uniform1i for apparition and countGhost, uniform1fv for origin uniform1uiv for code, and uniform1i for depth, pattern, units, material and bounces. Set tape = scene.timeline and pass time = i / frameCount to uniforms for frame-locked lighting. Pass tile = [0,0] unless rendering tiles.\n\n## Captured uniforms'+block('json',JSON.stringify(snapshot.params,null,2))+'## Vertex'+block('glsl',vertex)+'## Fragment'+block('glsl',fragment(cfg.n,cfg.mode))+'## Camera basis and shader generator'+block('js','const {cos,sin,PI,abs,min,max,hypot}=Math,rad=PI/180,stepped=[\'apparition\',\'pattern\',\'n\',\'mode\',\'material\',\'quality\',\'cruise\'];\n'+'const countFrames='+countFrames.toString()+';const wrap='+wrap.toString()+';\n'+[interval,channel,sample,basis,visitors,encodeSignal,lightUniforms].map(f=>f.toString()).join('\n')+'\n'+uniforms.toString()+'\n'+fragment.toString()),'text/markdown')
+  download(file+'.md','# XHG111Delta scene\n\nRender the captured frame in WebGL 2. Use a fullscreen triangle with drawArrays(TRIANGLES, 0, 3), no attributes, no alpha blending. Keep the captured aspect ratio. The eye is an N-dimensional position. Transform only ray displacements with the N×3 basis. Never rotate the eye around a world origin. The scene has no tunnel mask. Mode 3 folds the even-parity lattice into recursive octahedral branches. Preserve unwrapped camera positions for interpolation. Mode 0 uses Mandelbox and kaleidoscopic folds. Modes 1 and 2 remove Menger cells with planar or beveled boundaries. Use fragment(cfg.n,cfg.mode). Secondary rays reflect back into the same field. Distance is estimated across the orbit.\n\n## Scene'+block('json',j)+'Yaw, pitch, phase and twist are radians. Rotation rate is degrees per second. Hue and vertical field of view in settings are degrees. For animation sample scene.timeline at i / frameCount for i from 0 to frameCount minus one. Apply loopRoll = 2 * Math.PI * scene.timeline.turns * i / frameCount. Do not append frame zero. Discrete modes are stepped, quality is preview-only. Use the standalone HTML for complete playback and export code. For a still use the JS functions below with cfg = scene.settings, eye = scene.camera.origin and the three camera angles. Bind res to the drawing buffer size. The basis is a flat list of vec3 rows. Use uniform4fv for guests, uniform3fv for basis, eastAxis and upAxis, uniform1i for apparition and countGhost, uniform1fv for origin uniform1uiv for code, and uniform1i for pattern, units, material and bounces. Set tape = scene.timeline and pass time = i / frameCount to uniforms for frame-locked lighting. Pass tile = [0,0] unless rendering tiles.\n\n## Captured uniforms'+block('json',JSON.stringify(snapshot.params,null,2))+'## Vertex'+block('glsl',vertex)+'## Fragment'+block('glsl',fragment(cfg.n,cfg.mode))+'## Camera basis and shader generator'+block('js','const {cos,sin,PI,abs,min,max,hypot}=Math,rad=PI/180,stepped=[\'apparition\',\'pattern\',\'n\',\'mode\',\'material\',\'quality\',\'cruise\'];\n'+'const world='+JSON.stringify(world)+',hasKeys=()=>false,ghosts=()=>world.ghost;\n'+'const countFrames='+countFrames.toString()+';const wrap='+wrap.toString()+';\n'+[interval,channel,sample,lens,basis,visitors,encodeSignal,lightUniforms].map(f=>f.toString()).join('\n')+'\n'+uniforms.toString()+'\n'+fragment.toString()),'text/markdown')
  }
 }
 function updateFraming(){
@@ -1427,10 +1618,10 @@ function setup(){
   e.target.value=tape.message;lightPanel();dirty=true
  };
  $('repeats').onchange=e=>{tape.repeats=max(1,min(24,Math.round(+e.target.value)));lightPanel();dirty=true};
- $('mode').onchange=e=>{cfg.mode=+e.target.value;cfg.depth=cfg.mode===3?5:cfg.mode?min(4,cfg.depth):cfg.depth;recenter()};
+ $('mode').onchange=e=>{cfg.mode=+e.target.value;cfg.depth=cfg.mode===3?5:3;recenter()};
  for(const k of ['material','quality'])$(k).onchange=e=>{cfg[k]=+e.target.value;sync()};
  $('png').onclick=renderPNG;
- $('n').onchange=e=>{cfg.n=+e.target.value;eye=openPoint();sync()};
+ $('n').onchange=e=>{cfg.n=+e.target.value;recenter()};
  $('preset').onchange=e=>{if(playing)stopPreview();preset(e.target.selectedIndex)};
  $('reset').onclick=()=>{const run=paused,seq=tape,index=cursor,sz=$('size').value;restore(baseScene);tape=seq;cursor=index;$('size').value=sz;paused=run;drawTimeline();sync()};
  $('home').onclick=()=>{if(playing)stopPreview();recenter()};
