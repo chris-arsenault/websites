@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
 <title>XHG111Delta</title>
-<meta name="description" content="Fly through a shifting higher-dimensional fractal of mirrors and neon, then press Esc or tap the scene to steer, reshape the geometry, or render a seamless 4K loop.">
+<meta name="description" content="⟐  ∴  ⟁  ⟡  ⧖  ◈  ⧗  ⟡  ⟁  ∵  ⟐">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#090a10;color:#f7f6ff;font:16px system-ui,sans-serif;--line:#2b2b38;--accent:#c6afff;--muted:#acaebe;color-scheme:dark}
 button,select,input{font:inherit;color:inherit}button,select{background:#1c1d27;border:1px solid #363645;border-radius:9px;padding:9px 13px;cursor:pointer;font-size:14px;font-weight:550;display:inline-flex;align-items:center;justify-content:center;gap:8px}
@@ -29,7 +29,7 @@ dialog{width:min(440px,92vw);border:1px solid #454454;background:#191923;border-
 #pad{position:absolute;left:12px;bottom:78px;display:none;grid-template-columns:repeat(3,44px);gap:4px;touch-action:none;user-select:none}
 #pad button{height:44px;background:#100f1bca}#pad button:active{background:#66567b}
 #pad svg{width:24px;height:24px} #pad button:nth-child(1) svg{transform:rotate(-90deg)}#pad button:nth-child(3) svg{transform:rotate(90deg)}#pad button:nth-child(5) svg{transform:rotate(180deg)}
-.pair{display:flex;align-items:center;justify-content:space-between;margin-top:12px}.pair select{max-width:66%}#rays{margin-top:16px}#renderInfo{line-height:1.5}#png:disabled{opacity:.75;cursor:wait}
+.pair{display:flex;align-items:center;justify-content:space-between;margin-top:12px}.pair select{max-width:66%}#rays{margin-top:16px}#png:disabled{opacity:.75;cursor:wait}
 [hidden]{display:none!important}
 #stage{display:grid;grid-template-rows:minmax(0,1fr) auto;min-width:0;min-height:0}
 #timeline{background:#14141e;border-top:1px solid #393649;padding:12px 18px 10px;min-width:0}
@@ -118,16 +118,16 @@ body.recording:not(.clean) #stage{margin-right:384px}
   <select id="track" aria-label="Track"></select>
   <button id="prevKey" aria-label="Previous key" title="Previous key">‹</button><button id="nextKey" aria-label="Next key" title="Next key">›</button>
   <button class="primary" id="addKey">+ Key</button><button id="removeKey" aria-label="Remove key" title="Remove key">−</button>
-  <button id="exampleLoop" title="Load an eight-key camera loop">Example</button>
-  <button id="orbitLoop" title="Create a full camera roll">Orbit</button>
+  <button id="exampleLoop">Example</button>
+  <button id="orbitLoop">Orbit</button>
   <label class="push">Roll turns <input id="turns" type="number" min="-8" max="8" step="1"></label>
   <button id="clearKeys" class="ghost muted">Clear</button>
  </div>
- <div class="row muted" id="summary"><span id="keySummary"></span><span>Last key wraps to first</span></div>
+ <div class="row muted" id="summary"><span id="keySummary"></span></div>
 </div>
 </div><aside id="menu" aria-label="Flight settings">
 <header><svg class="mark" viewBox="0 0 36 36"><path d="M18 2 34 11 34 25 18 34 2 25 2 11Z M18 2 25 22 2 11 M34 11 11 22 18 2 M18 34 11 22 25 22Z M2 25 18 16 34 25"/></svg><strong>XHG111Delta</strong>
-<button id="help" class="ghost push" aria-label="Controls" data-icon="help"></button><button id="focus" title="Hide menu" aria-label="Hide menu" data-icon="close">Esc</button></header>
+<button class="push" id="focus" title="Hide menu" aria-label="Hide menu" data-icon="close">Esc</button></header>
 <div class="deck">
 <div class="tools"><select aria-label="Scene" id="preset"><option>Crystal grid</option><option>Mirror cut</option><option>Prism vault</option><option>Solar lattice</option><option>Electric ice</option><option>Violet bloom</option><option>Neon relay</option><option>Octahedral reef</option><option disabled>Imported scene</option></select><button id="play" data-icon="pause"></button><button id="home" title="Recenter" aria-label="Recenter" data-icon="home"></button><button title="Reset scene" aria-label="Reset scene" id="reset" data-icon="reset"></button></div>
 <div class="switches">
@@ -142,7 +142,7 @@ body.recording:not(.clean) #stage{margin-right:384px}
 <label class="pair">Resolution<select id="quality"><option value="0">Adaptive</option><option value="1">Native</option><option value="2">1.5× native</option><option value="3">2× native</option></select></label>
 <label class="pair">Reflections<select id="material"><option value="0">Off</option><option value="1">Polished</option><option value="2">Mirror panels</option></select></label>
 <div id="rays"></div>
-<div class="muted" id="renderInfo">Higher resolutions and extra ray bounces cost frame rate.</div></section><section><h2 data-icon="sun">Surface</h2><div id="surface"></div></section><section><h2 data-icon="sun">Interior lights</h2>
+</section><section><h2 data-icon="sun">Surface</h2><div id="surface"></div></section><section><h2 data-icon="sun">Interior lights</h2>
 <label class="pair">Pattern<select id="pattern"><option value="0">Off</option><option value="1">Chase</option><option value="2">Morse · flashing</option><option value="3">Mixed · flashing</option><option value="4">Steady</option></select></label>
 <div id="lampDetail">
 <label class="pair" id="repeatRow">Repeats per loop<input id="repeats" type="number" min="1" max="24" step="1"></label>
@@ -159,16 +159,9 @@ body.recording:not(.clean) #stage{margin-right:384px}
 <dialog id="exporter"><div class="row"><h2>Export</h2><button data-icon="close" class="ghost" aria-label="Close"></button></div><label class="pair">Loop video<select id="size"><option value="0">360p draft</option><option value="1">720p</option><option value="2">1080p</option><option value="3" selected>4K landscape</option><option value="4">4K portrait</option></select></label>
 <p class="muted" id="filmInfo"></p><button class="primary" id="movie">Render loop · WebM</button>
 <progress hidden id="meter" max="1"></progress><div id="report" role="status"></div>
-<button hidden id="cancel">Cancel render</button><p class="muted">Keep this tab open. Each frame renders at the selected size, regardless of preview speed.</p>
+<button hidden id="cancel">Cancel render</button>
 <hr>
-<button id="png">Render PNG · 3840 px</button><button id="source">Standalone app · HTML</button><button id="json">Scene + timeline · JSON</button><button id="agent">Agent handoff · Markdown</button><p class="muted">HTML and JSON include all saved keys. The handoff includes shader source, uniforms and rendering instructions.</p></dialog>
-<dialog id="guide"><div class="row"><h2>Flight controls</h2><button data-icon="close" class="ghost" aria-label="Close"></button></div>
-<p>Press Esc or tap the scene to toggle settings. Switch on Manual flight to steer. Drag to look around. Use WASD to fly, Q and E to dive or rise. Fly through facets to see the geometry on the other side. Turn Manual flight off for autoflight. Slow drift animates geometry, lens, color and lights until you pause or key the scene. Recorder opens the loop timeline. Space pauses motion.</p>
-<h2>Interior lights</h2><p>Chase sends light along the folds. Light spill controls how strongly the strips illuminate nearby faces. Spill distance sets their reach. Set Light spill to zero for a faster preview. Morse and Mixed use rapid flashes. Enter up to 18 letters, digits and spaces. The message and repeat count apply to the whole loop. Key the pattern and light controls like any other track. Use Steady for constant emission or Off for the original surfaces.</p><h2>Loop timeline</h2><p>Try Example for a four-second loop. Choose a track and press + Key or K. Scrub to a new frame, edit the view and key again. Drag diamonds to retime. Entire scene captures all controls. Changes between keys are temporary until keyed.</p>
-<p>Edit position, yaw, pitch, camera roll and rotation phase under Camera. Orbit adds a full roll. Roll turns are whole revolutions on top of the keyed pose. Flight speed and rotation rate shape timing between position and phase keys. Live cruise and preview resolution never drive the offline clock.</p>
-<p>Continuous tracks wrap back to the first key. Mode and dimension switches cut between keys. Avoid those changes for uninterrupted motion.</p>
-<p>Rotation turns the viewing slice around your eye. Change the dimension count to introduce new rotation planes. Octahedral IFS recursively folds space toward the nearest axis vertex. Menger and Bevel use planar folds and limit the higher-axis sweep. Mandelbox retains the original sphere inversions and unrestricted sweep.</p><p>Polished traces reflections across the surface. Mirror panels add highly reflective strips. Each bounce traces another ray into the same scene. Native modes hold resolution during flight, capped at 16 megapixels and 8192 pixels per side. Adaptive sharpens when paused.</p>
-<p>Some combinations close the space. Recenter finds a new opening. Reset restores the selected scene.</p></dialog>
+<button id="png">Render PNG · 3840 px</button><button id="source">Standalone app · HTML</button><button id="json">Scene + timeline · JSON</button><button id="agent">Agent handoff · Markdown</button></dialog>
 <script type="application/json" id="seed">null</script>
 <script data-xhg111delta>
 // XHG111Delta · generator for a 3–8 dimensional kaleidoscopic IFS
@@ -545,7 +538,7 @@ function seek(index){
  stopPreview();setFrame(index);
 }
 function toggleLoop(){
- if(!hasKeys()){notify('Add a key or choose Orbit to start.');return}
+ if(!hasKeys()){notify('No keyframes');return}
  playing=!playing;paused=true;
  if(playing){playEpoch=performance.now()-cursor*1000/tape.fps;setFrame(cursor)}
  sync();drawTime()
@@ -726,7 +719,7 @@ const sizes=[[640,360],[1280,720],[1920,1080],[3840,2160],[2160,3840]];
 function videoInfo(){
  const [w,h]=sizes[+$('size').value],total=countFrames();
  const cuts=['pattern','n','mode','material','depth','bounces'].filter(k=>new Set(tape.tracks[k]?.map(x=>x.v)).size>1);
- $('filmInfo').textContent=hasKeys()?w+' × '+h+' · '+total+' frames · '+tape.fps+' fps'+(cuts.length?' · Discrete changes in '+cuts.map(k=>trackNames()[k]).join(', '):''):'Add timeline keys or choose Orbit before rendering.';
+ $('filmInfo').textContent=hasKeys()?w+' × '+h+' · '+total+' frames · '+tape.fps+' fps'+(cuts.length?' · Discrete changes in '+cuts.map(k=>trackNames()[k]).join(', '):''):'No keyframes';
  $('movie').disabled=!gl||!hasKeys()||rendering;
 }
 function setBusy(busy){
@@ -745,10 +738,10 @@ async function movie(){
  aborted=false;setBusy(true);progress.max=total;progress.value=0;log.textContent='Checking VP9 encoder…';
  const cancelled=()=>aborted||!$('exporter').open;
  try{
-  if(!window.VideoEncoder||!window.VideoFrame)throw Error('This browser has no WebCodecs encoder. Use desktop Chrome or Edge.');
+  if(!window.VideoEncoder||!window.VideoFrame)throw Error('WebCodecs unavailable');
   const level=width*height>2100000?(fps>30?'51':'50'):width>=1920?(fps>30?'41':'40'):'40';
   const config={codec:'vp09.00.'+level+'.08',width,height,framerate:fps,bitrate:Math.round(min(125e6,max(5e6,width*height*fps*.26))),latencyMode:'quality'};
-  if(!(await VideoEncoder.isConfigSupported(config)).supported)throw Error('VP9 at this resolution is unavailable. Try Chrome or a smaller frame size.');
+  if(!(await VideoEncoder.isConfigSupported(config)).supported)throw Error('VP9 unavailable at this resolution');
   codec=new VideoEncoder({output:chunk=>{
    const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);
    chunks.push({t:chunk.timestamp,key:chunk.type==='key',data:new Blob([data])});
@@ -793,7 +786,6 @@ async function movie(){
 const $=id=>document.getElementById(id),canvas=document.querySelector('canvas');
 const {sin,cos,PI,max,min,abs,hypot}=Math,rad=PI/180;
 const icons={
-help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9a3 3 0 1 1 4 2.8q-1 .4-1 2 M12 17h.01',
 folder:'M3 6v14h18V7H11L9 4H3Z M3 10h18',
 save:'M3 4h14l4 4v13H3Z M7 4v6h9V4 M7 21v-7h10v7',
 pause:'M7 5h3v14H7Z M14 5h3v14h-3Z',play:'M6 4l13 8-13 8Z',
@@ -881,7 +873,7 @@ function openPoint(){
   if(d>score){best=p;score=d}
   if(score>.18)break;
  }
- if(score<.0001)notify('No open view found. Increase scale or reset the scene.');
+ if(score<.0001)notify('No open view');
  return best;
 }
 function recenter(){cfg.roll=0;eye=openPoint();phase=.28;yaw=pitch=0;flightTime=0;centers={};sync()}
@@ -947,7 +939,7 @@ function lightPanel(){
  $('repeats').value=tape.repeats;
  const units=encodeSignal(tape.message).units;
  const dot=countFrames()/(tape.repeats*units);
- $('morseTiming').textContent='Rapid flashes · '+Math.round(dot*1000/tape.fps)+' ms per dot'+(dot<2?' · Reduce repeats or lengthen the loop for clearer pulses.':'');
+ $('morseTiming').textContent='Rapid flashes · '+Math.round(dot*1000/tape.fps)+' ms per dot'+(dot<2?' · ⚠':'');
 }
 function uniforms(time=liveLight){
  const {tail,scale,box,innerR,outerR,shift,twist,hue,ink,foil,fov,depth}=cfg;
@@ -1035,7 +1027,7 @@ let pendingFrame=null,lastDraw=0,lastEdit=0,prev=0,avg=32,quality=480,frames=0,i
 function frame(now){
  requestAnimationFrame(frame);
  const ms=now-prev;prev=now;
- if(gl.isContextLost()||rendering||document.hidden||$('exporter').open||$('guide').open){if(playing)playEpoch+=ms;return}
+ if(gl.isContextLost()||rendering||document.hidden||$('exporter').open){if(playing)playEpoch+=ms;return}
  // Keep only one preview frame in flight. Software drivers can otherwise
  // queue seconds of obsolete frames, delaying playhead and camera changes.
  if(pendingFrame){
@@ -1217,13 +1209,12 @@ function setup(){
  for(const name of ['display','math'])$(name+'Toggle').onclick=()=>togglePanel(name);
  new ResizeObserver(()=>document.body.style.setProperty('--railH',$('timeline').offsetHeight+'px')).observe($('timeline'));
  $('share').onclick=()=>{if(rendering)return;if(playing)stopPreview();keys.clear();held.clear();$('report').textContent='';videoInfo();snapshot={scene:state(),params:uniforms()};$('exporter').showModal()};
- $('help').onclick=()=>{if(playing)stopPreview();$('guide').showModal()};
  document.querySelectorAll('dialog .ghost').forEach(b=>b.onclick=()=>b.parentElement.parentElement.close());
  for(let id of ['agent','source','json'])$(id).onclick=()=>exportScene(id);
  $('load').onclick=()=>$('file').click();
  $('file').onchange=async e=>{
   const file=e.target.files[0];if(!file)return;
-  try{if(file.size>5000000)throw Error('Choose a scene JSON file.');
+  try{if(file.size>5000000)throw Error('Invalid scene file');
    restore(JSON.parse(await file.text()));baseScene=state();$('preset').selectedIndex=8;notify('Scene loaded · paused')
   }catch(err){notify(err.message)}finally{e.target.value=''}
  };
@@ -1266,7 +1257,7 @@ function setup(){
  window.onblur=()=>{held.clear();keys.clear();drag=null;looking=false};
  new ResizeObserver(()=>dirty=true).observe($('view'));
  if(seed){restore(seed);baseScene=state();$('preset').selectedIndex=8}else{preset(7);$('preset').selectedIndex=7}
- if(!gl){document.body.classList.remove('clean');$('png').disabled=true;$('status').textContent='WebGL 2 unavailable';$('notice').textContent='Enable hardware acceleration or open this app in a WebGL 2 browser.';$('notice').hidden=false;return}
+ if(!gl){document.body.classList.remove('clean');$('png').disabled=true;$('status').textContent='WebGL 2 unavailable';$('notice').textContent='WebGL 2 required';$('notice').hidden=false;return}
  canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();pendingFrame=null;stopPreview()});
  canvas.addEventListener('webglcontextrestored',()=>{nCompiled=null;dirty=true});
  requestAnimationFrame(frame)
