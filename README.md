@@ -29,7 +29,9 @@ The flight is an endless descent. `world.size` is the visitor's size in units of
 the first fold and shrinks as they enter smaller chambers. Speed, detail and fog
 all follow it. `explore` finds the next chamber, `face` turns the N-dimensional
 view into it, and `descend` leaves behind folds whose features are beyond the
-horizon by moving the camera through them. `clearance` in JavaScript and `field`
+horizon by moving the camera through them. A flat surface
+still in view comes along as a plane in `world.faces`. `ascend` undoes each step
+from `world.past` on the way back out. `clearance` in JavaScript and `field`
 in the shader follow the same fold, so change both together.
 
 ## XHG111Delta sound

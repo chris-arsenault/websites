@@ -188,6 +188,10 @@ uniform int bounces,material;
 uniform float tail,scale,box,innerR,outerR,shift,hue,ink,fov,foil;
 uniform float zoom,limit,levelBase;
 uniform vec2 pivotFold;
+// Surfaces of levels left behind that are still in view: normal and distance,
+// then the pattern coordinates they had.
+uniform int faces;
+uniform vec4 facePlane[4],faceOrbit[4],faceWire[4];
 uniform int pattern,units,apparition,countGhost;
 uniform float opacityGhost,ghostSize,ghostTime;
 uniform vec4 guests[32];
@@ -202,6 +206,15 @@ vec3 orbit;
 // p and the returned distance are in units of the visitor's size. zoom is that
 // size in the units of the first fold. Levels coarser than the first fold were
 // already applied to origin and basis by descend().
+${mode===3?'':`float carried(vec3 p){
+  float best=-100.;
+  for(int i=0;i<4;i++){
+    if(i>=faces)break;
+    float d=dot(facePlane[i].xyz,p)+facePlane[i].w;
+    if(d>best){best=d;orbit=faceOrbit[i].xyz;wire=faceWire[i].xyz;cells=faceOrbit[i].w*zoom;}
+  }
+  return best;
+}`}
 float field(vec3 p){
   ${each(i=>'float z'+i+'=abs(mod(origin['+i+']+dot(basis['+i+'],p)+2.,4.)-2.);')}
   // Finest level drawn here, in cells per unit. It relaxes with distance.
@@ -243,7 +256,7 @@ float field(vec3 p){
   // Repeated Menger removal. The second-largest coordinate tests the
   // intersection of all but one slab. The bevel uses a second support plane.
   // The newest level opens from nothing.
-  float best=-100.;
+  float best=carried(p);
   for(int j=0;j<24;j++){
     float grown=clamp(log(lim/ws)/1.0986,0.,1.);
     if(grown<=0.)break;
@@ -261,7 +274,7 @@ float field(vec3 p){
     ws*=3.;
   }
   return best;
-  `:`  float best=-100.,r2=${norm};
+  `:`  float best=carried(p),r2=${norm};
   float cs=pivotFold.x,sn=pivotFold.y;
   for(int j=0;j<24;j++){
     if(r2>64.||ws>lim)break;
@@ -990,10 +1003,11 @@ function sync(){
 // camera through folds that have been left behind, world.level counts them.
 const horizon=10;
 let world;
-const newWorld=()=>({size:1,level:0,frame:unit(cfg.n),ghost:[0,0,0]});
+const newWorld=()=>({size:1,level:0,frame:unit(cfg.n),ghost:[0,0,0],faces:[],past:[]});
 // Clearance the visitor keeps, in units of their own size.
 const elbow=()=>[.45,.55,.55,.6][cfg.mode];
 const offsets=[1,.67,.33,.15,.09,.05,.03,.01];
+const faceDistance=(f,point)=>f.c+f.n.reduce((q,x,i)=>q+x*(point[i]-f.at[i]),0);
 // Distance to the limit set around an N-dimensional point, following the orbit
 // as deep as it goes. It is positive everywhere off the fractal dust itself.
 function clearance(point,size=world.size){
@@ -1017,7 +1031,7 @@ function clearance(point,size=world.size){
   }
   return d;
  }
- let d=-1,g=1;
+ let d=max(-1,...world.faces.map(f=>faceDistance(f,point))),g=1;
  if(mode){
   for(let i=0;i<30;i++){
    order();
@@ -1047,16 +1061,22 @@ const apply=(m,v)=>m.map(row=>row.reduce((s,x,i)=>s+x*v[i],0));
 // distance to their nearest crease or opening. Only from inside can the flight
 // leave them behind.
 function descend(point=eye,size=world.size,test=false){
- const {mode,scale,box,shift,twist,outerR,innerR,opening,tail}=cfg,far=horizon*size,n=cfg.n;
+ const {mode,scale,box,shift,twist,outerR,innerR,opening,tail}=cfg,far=1.3*horizon*size,n=cfg.n,left=[];
  let z=point.map(x=>x-4*Math.round(x/4));
  if(mode===1||mode===2){
   const s=z.map(abs).sort((a,b)=>b-a),gap=(mode===1?opening-s[1]:(opening*1.28-s[1]-.6*s[2])*.857493);
   if(test)return -gap;
-  if(gap>-far)return false;
-  carry(z.map(x=>3*x-4*Math.round(3*x/4)),null,3,1);
-  return true;
+  const next=z.map(x=>3*x-4*Math.round(3*x/4));
+  if(gap<-far)return carry(next,unit(n),3,1,-gap,[]);
+  // Still in view. Near a single flat side it can come along as a plane.
+  const o=z.map((_,i)=>i).sort((a,b)=>abs(z[b])-abs(z[a])),used=mode===1?[1]:[1,2];
+  const flat=min(s[0]-s[1],...used.map(i=>min(s[i],2-s[i],s[i]-(s[i+1]??-9))));
+  if(flat<far)return false;
+  const normal=Array(n).fill(0);
+  used.forEach((i,k)=>{normal[o[i]]=-Math.sign(z[o[i]])*(mode===1?1:.857493*[1,.6][k])});
+  return carry(next,unit(n),3,1,flat,[{n:normal,c:gap,scale:1,orbit:[min(s[0]-s[1],s[1]-s[2]),.36*world.level,s[0]+.45*s[2]],wire:[s[0],s[2],world.level]}]);
  }
- let rows=unit(n),g=1,near=Infinity;
+ let rows=unit(n),g=1,near=Infinity,pattern,bent=false;
  const watch=d=>{near=min(near,d/g)};
  const flip=i=>{z[i]=-z[i];rows[i]=rows[i].map(x=>-x)};
  const positive=i=>{watch(abs(z[i]));if(z[i]<0)flip(i)};
@@ -1087,46 +1107,75 @@ function descend(point=eye,size=world.size,test=false){
     positive(i);
    }
    ordered();
-   const r=hypot(...z);
+   const r=hypot(...z),level0=world.level+level-1,scale0=g;
+   pattern={scale:scale0,orbit:[z[0]-z[1],.36*level0+z[1]-z[2],z[1]+.42*z[2]],wire:[z[0]+.42*z[1],z[2]+.28*z[1],level0]};
    watch(abs(r-innerR));watch(abs(r-outerR));
    let k=scale;
    if(r<innerR)k*=(outerR/innerR)**2;
    else if(r<outerR){
     // Inside the inversion shell the fold bends space. Follow its derivative.
     if(!test&&horizon**2*size*g>.06*r)return false;
-    k*=(outerR/r)**2;
+    k*=(outerR/r)**2;bent=true;
     const u=z.map(x=>x/r),dot=rows[0].map((_,c)=>rows.reduce((q,row,i)=>q+row[c]*u[i],0));
     rows=rows.map((row,i)=>row.map((x,c)=>x-2*u[i]*dot[c]));
    }
    turnPair();g*=k;
    z=z.map((x,i)=>k*x-(scale-1)*shift*(i>3?tail:1)*offsets[i]);
-   watch(2.6-hypot(...z));
+   const l=hypot(...z);
+   if(l>7)return test?0:false;
+   // An opening still in view is flat at this size, so it comes along.
+   if(test||2.6-l>far*g)watch(2.6-l);
+   else if(size*g<1.5e-3)left.push({...pattern,c:(l-2.6)/g,n:rows[0].map((_,c)=>rows.reduce((q,row,i)=>q+row[c]*z[i]/l,0))});
+   else return false;
   }
   if(test)continue;
   if(near<far)return false;
   const s=z.map(abs).sort((a,b)=>b-a);
   if(mode===3?(2-s[0]-s[1])*Math.SQRT1_2>far*g:2-s[0]>far*g){
-   carry(z,rows,g,level);
-   return true;
+   return carry(z,rows,g,level,near,left,bent||left.length>0);
   }
  }
  return test?near:false;
 }
-function carry(point,rows,g,levels){
+const flipped=m=>m[0].map((_,c)=>m.map(row=>row[c]));
+// Move the origin of the maths. Everything that refers to the old one moves too.
+function rebase(point,rows,g){
  if(search?.best){
   const q=search.best.q.map((x,i)=>(x-eye[i])*g);
-  search.best={q:along(point,rows?apply(rows,q):q,1),c:search.best.c*g};
+  search.best={q:along(point,apply(rows,q),1),c:search.best.c*g};
  }
- eye=point;world.size*=g;world.level+=levels;
- if(rows){
-  const columns=world.frame[0].map((_,c)=>apply(rows,world.frame.map(row=>row[c])));
-  world.frame=world.frame.map((_,i)=>columns.map(c=>c[i]));
- }
+ eye=point;world.size*=g;
+ world.frame=flipped(flipped(world.frame).map(c=>apply(rows,c)));
  if(leg){
-  for(const k of ['to','dir','next'])if(rows&&leg[k])leg[k]=apply(rows,leg[k]);
+  for(const k of ['to','dir','next'])if(leg[k])leg[k]=apply(rows,leg[k]);
   leg.to=leg.to.map(x=>x*g);
   for(const k of ['from','goal','length'])leg[k]*=g;
  }
+}
+function carry(point,rows,g,levels,near,left,bent=left.length&&cfg.mode===0){
+ const known=[...world.faces.map(f=>({...f,c:faceDistance(f,eye)})),...left],seen=f=>f.c>-1.3*horizon*world.size,all=known.filter(seen);
+ // Surfaces dropped here limit how far this hand-off holds.
+ for(const f of known)if(!seen(f))near=min(near,-f.c);
+ // It holds no further than the hand-offs before it.
+ const last=world.past.at(-1);
+ if(last)near=min(near,last.near-hypot(...eye.map((x,i)=>x-last.to[i])));
+ if(all.length>4||near<1.3*horizon*world.size)return false;
+ world.past.push({from:eye,to:point,rows,g,levels,near:near*g,limit:g*min(world.size*(bent?1.6:30),last?.limit??Infinity),faces:world.faces});
+ if(world.past.length>400)world.past.shift();
+ world.faces=all.map(f=>({...f,n:apply(rows,f.n),c:f.c*g,at:point,scale:f.scale/g}));
+ rebase(point,rows,g);world.level+=levels;
+ return true;
+}
+// Coming back out, a level left behind returns before it could be missed.
+function ascend(){
+ const e=world.past.at(-1);
+ if(!e)return false;
+ const moved=eye.map((x,i)=>x-e.to[i]);
+ if(hypot(...moved)+horizon*world.size<e.near&&world.size<e.limit)return false;
+ const back=flipped(e.rows);
+ world.past.pop();world.faces=e.faces;world.level-=e.levels;
+ rebase(along(e.from,apply(back,moved),1/e.g),back,1/e.g);
+ return true;
 }
 // The visitor's size settles toward the room they have.
 function settle(ease){
@@ -1140,7 +1189,7 @@ function settle(ease){
 function openPoint(){
  if(cfg.mode===3)return [.57,.6,-.8,.04,0,0,0,0].slice(0,cfg.n);
  if(cfg.mode)return [.13,-.09,.21,.07,.05,-.04,.03,.02].slice(0,cfg.n);
- let best=Array.from({length:cfg.n},(_,i)=>i<4?1:0),score=clearance(best);
+ let best=Array.from({length:cfg.n},(_,i)=>[1.04,.95,1.09,.89,.06,-.04,.03,.02][i]),score=clearance(best);
  if(score>.04)return best;
  for(let i=0;i<128;i++){
   let p=Array.from({length:cfg.n},(_,j)=>i===0?cfg.box:i===1?0:2*abs(sin(12.91*i+j*7.3+i*j*.4)));
@@ -1154,7 +1203,7 @@ function openPoint(){
 function recenter(){cfg.roll=0;eye=openPoint();phase=.28;yaw=pitch=0;flightTime=0;leg=null;search=null;centers={};enter();sync()}
 function enter(){world=newWorld();for(let i=0;i<40;i++)settle(.3)}
 function preset(i){sound.restore();cfg={...defaults,...presets[i]};recenter();baseScene=state()}
-const sceneFormat='xhg111delta/9';
+const sceneFormat='xhg111delta/10';
 const sound=FlightSound.connect($('sound'),specs,()=>cfg,notify);
 function state(){return {format:sceneFormat,world:structuredClone(world),voltaflora:sound.scene(),drifting,liveLight,timeline:structuredClone(tape),cursor,size:+$('size').value,settings:{...cfg},camera:{origin:eye.slice(),yaw,pitch,phase},cruise:auto}}
 function restore(data){
@@ -1173,7 +1222,7 @@ function restore(data){
  }
  if(!Array.isArray(c.origin)||c.origin.length!==s.n||![...c.origin,c.phase,c.yaw,c.pitch].every(x=>Number.isFinite(x)&&abs(x)<1e7))throw Error('Invalid camera');
  const w=data.world;
- if(!(w?.size>0)||!Number.isInteger(w.level)||w.frame?.length!==s.n||![...w.frame.flat(),...w.ghost].every(Number.isFinite))throw Error('Invalid scale');
+ if(!(w?.size>0)||!Number.isInteger(w.level)||w.frame?.length!==s.n||!Array.isArray(w.faces)||!Array.isArray(w.past)||![...w.frame.flat(),...w.ghost].every(Number.isFinite))throw Error('Invalid scale');
  sound.restore(data.voltaflora);
  cfg=Object.fromEntries(Object.keys(defaults).map(k=>[k,s[k]]));
  drifting=data.drifting;centers={};flightTime=0;liveLight=data.liveLight;tape=structuredClone(seq);cursor=data.cursor;$('size').value=data.size;playing=false;track='all';
@@ -1250,9 +1299,14 @@ function visitors(time){
  const guests=nearby.slice(0,32).flatMap(o=>o.data);
  return {apparition,opacityGhost,ghostSize,eastAxis:axes[0],refraction:cfg.refraction,mirrorShare:cfg.mirrorShare,ghostTime:wrap(time+tape.ghostStart),upAxis,countGhost:guests.length/4,guests:guests.length?guests:[0,0,0,0]}
 }
+function carriedFaces(){
+ const m=basis(),{faces,size}=world,pad=a=>[...a,...Array(16-a.length).fill(0)];
+ return {faces:faces.length,facePlane:pad(faces.flatMap(f=>[0,1,2].map(c=>m.reduce((q,row,i)=>q+row[c]*f.n[i],0)).concat(faceDistance(f,eye)/size))),
+  faceOrbit:pad(faces.flatMap(f=>[...f.orbit,f.scale])),faceWire:pad(faces.flatMap(f=>[...f.wire,0]))};
+}
 function uniforms(time=liveLight){
  const {tail,scale,box,innerR,outerR,shift,twist,hue,ink,foil,fov,depth}=cfg;
- return {...visitors(time),...lightUniforms(tape,time),tile:[0,0],opening:cfg.opening,material:cfg.material,bounces:cfg.bounces,reflection:cfg.reflection,tail,scale,box,innerR,outerR,shift,pivotFold:[cos(twist),sin(twist)],hue:hue*rad,ink,foil,fov:Math.tan(fov*rad/2),zoom:world.size,limit:[4,3,3,1.78][cfg.mode]**depth,levelBase:world.level%4096,basis:basis().flat().map(x=>x*world.size),origin:eye.map(x=>x-4*Math.round(x/4)),res:[canvas.width,canvas.height]};
+ return {...(cfg.mode===3?{}:carriedFaces()),...visitors(time),...lightUniforms(tape,time),tile:[0,0],opening:cfg.opening,material:cfg.material,bounces:cfg.bounces,reflection:cfg.reflection,tail,scale,box,innerR,outerR,shift,pivotFold:[cos(twist),sin(twist)],hue:hue*rad,ink,foil,fov:Math.tan(fov*rad/2),zoom:world.size,limit:[4,3,3,1.78][cfg.mode]**depth,levelBase:world.level%4096,basis:basis().flat().map(x=>x*world.size),origin:eye.map(x=>x-4*Math.round(x/4)),res:[canvas.width,canvas.height]};
 }
 function render(params=uniforms(),width=canvas.width,height=canvas.height){
  if(!gl)return;
@@ -1269,11 +1323,11 @@ function render(params=uniforms(),width=canvas.width,height=canvas.height){
  }
  gl.viewport(0,0,width,height);
  for(const [k,v] of Object.entries(params)){
-  const l=loc[k]??=gl.getUniformLocation(program,k+(['basis','origin','code','guests'].includes(k)?'[0]':''));
+  const l=loc[k]??=gl.getUniformLocation(program,k+(['basis','origin','code','guests','facePlane','faceOrbit','faceWire'].includes(k)?'[0]':''));
   if(k==='code')gl.uniform1uiv(l,v);
-  else if(k==='guests')gl.uniform4fv(l,v);
+  else if(['guests','facePlane','faceOrbit','faceWire'].includes(k))gl.uniform4fv(l,v);
   else if(k==='upAxis'||k==='eastAxis')gl.uniform3fv(l,v);
-  else if(['countGhost','apparition','material','bounces','pattern','units'].includes(k))gl.uniform1i(l,v);
+  else if(['faces','countGhost','apparition','material','bounces','pattern','units'].includes(k))gl.uniform1i(l,v);
   else if(k==='res'||k==='tile'||k==='pivotFold')gl.uniform2fv(l,v);
   else if(k==='origin')gl.uniform1fv(l,v);
   else if(k==='basis')gl.uniform3fv(l,v);
@@ -1374,6 +1428,7 @@ function explore(tries){
   const margin=passage(q,room,ratio);
   if(margin<(search.count>300?.08:.2))continue;
   const crease=min(1,max(0,descend(along(eye,q,1),c/elbow(),true)/(.6*c)));
+  if(world.size<1e-3&&crease<.4&&search.count<300)continue;
   const fit=Math.log(ratio/(out?2:.33))/.7,bend=ahead?q.reduce((a,x,i)=>a+x*ahead[i],0)/length:1;
   let score=min(1,margin*1.8)*(.02+.98*crease)*Math.exp(-fit*fit)*(1.2+bend);
   // Structure should surround the chamber, not just touch it.
@@ -1420,7 +1475,7 @@ function dive(dt){
   face(leg.next&&t>.7?leg.next:leg.dir,a=>a*(1-Math.exp(-dt*1.3)));
   if(left-step<1e-3*leg.length&&search?.best&&search.count>=180)depart();
  }else if(search?.best&&search.count>=60)depart();
- descend();
+ if(!ascend())descend();
 }
 // Choose the next chamber from the end of the current passage.
 function seek(){
@@ -1433,12 +1488,16 @@ function seek(){
 // Manual travel is measured in the space at hand. A surface ahead is always
 // the same number of steps away, and it opens up instead of arriving.
 function travel(dir,dt){
+ // Only a change of shape can bury the visitor or strand them outside.
+ if(!(clearance(eye)>0)||(world.faces.length&&!world.past.length&&world.size>1)){recenter();return}
  const step=dt*cfg.speed*max(0,clearance(eye))/elbow(),mix=m=>m.map(row=>row[0]*dir[0]+row[1]*dir[1]+row[2]*dir[2]);
  const v=mix(basis()),w=mix(lens(3));
  eye=along(eye,v,step);
+ // Heading exactly along a fold keeps it in view for ever. Lean off it.
+ if(world.size<1e-3)eye=along(eye,norm([.31,-.53,.47,.63,-.29,.41,-.37,.23].slice(0,cfg.n)),step*.12);
  world.ghost=along(world.ghost,w,step/world.size);
  settle(1-Math.exp(-dt*1.5));
- if(!hasKeys())descend();
+ if(!hasKeys()&&!ascend())descend();
 }
 function move(dt){
  if(auto&&!paused&&!hasKeys()){flightTime+=dt;dive(dt);dirty=true;return}
@@ -1563,7 +1622,7 @@ async function exportScene(kind){
  }
  if(kind==='agent'){
   const block=(kind,body)=>'\n\n'+String.fromCharCode(96).repeat(3)+kind+'\n'+body+'\n'+String.fromCharCode(96).repeat(3)+'\n\n';
-  download(file+'.md','# XHG111Delta scene\n\nRender the captured frame in WebGL 2. Use a fullscreen triangle with drawArrays(TRIANGLES, 0, 3), no attributes, no alpha blending. Keep the captured aspect ratio. The eye is an N-dimensional position. Transform only ray displacements with the N×3 basis. Never rotate the eye around a world origin. The scene has no tunnel mask. Mode 3 folds the even-parity lattice into recursive octahedral branches. Preserve unwrapped camera positions for interpolation. Mode 0 uses Mandelbox and kaleidoscopic folds. Modes 1 and 2 remove Menger cells with planar or beveled boundaries. Use fragment(cfg.n,cfg.mode). Secondary rays reflect back into the same field. Distance is estimated across the orbit.\n\n## Scene'+block('json',j)+'Yaw, pitch, phase and twist are radians. Rotation rate is degrees per second. Hue and vertical field of view in settings are degrees. For animation sample scene.timeline at i / frameCount for i from 0 to frameCount minus one. Apply loopRoll = 2 * Math.PI * scene.timeline.turns * i / frameCount. Do not append frame zero. Discrete modes are stepped, quality is preview-only. Use the standalone HTML for complete playback and export code. For a still use the JS functions below with cfg = scene.settings, eye = scene.camera.origin and the three camera angles. Bind res to the drawing buffer size. The basis is a flat list of vec3 rows. Use uniform4fv for guests, uniform3fv for basis, eastAxis and upAxis, uniform1i for apparition and countGhost, uniform1fv for origin uniform1uiv for code, and uniform1i for pattern, units, material and bounces. Set tape = scene.timeline and pass time = i / frameCount to uniforms for frame-locked lighting. Pass tile = [0,0] unless rendering tiles.\n\n## Captured uniforms'+block('json',JSON.stringify(snapshot.params,null,2))+'## Vertex'+block('glsl',vertex)+'## Fragment'+block('glsl',fragment(cfg.n,cfg.mode))+'## Camera basis and shader generator'+block('js','const {cos,sin,PI,abs,min,max,hypot}=Math,rad=PI/180,stepped=[\'apparition\',\'pattern\',\'n\',\'mode\',\'material\',\'quality\',\'cruise\'];\n'+'const world='+JSON.stringify(world)+',hasKeys=()=>false,ghosts=()=>world.ghost;\n'+'const countFrames='+countFrames.toString()+';const wrap='+wrap.toString()+';\n'+[interval,channel,sample,lens,basis,visitors,encodeSignal,lightUniforms].map(f=>f.toString()).join('\n')+'\n'+uniforms.toString()+'\n'+fragment.toString()),'text/markdown')
+  download(file+'.md','# XHG111Delta scene\n\nRender the captured frame in WebGL 2. Use a fullscreen triangle with drawArrays(TRIANGLES, 0, 3), no attributes, no alpha blending. Keep the captured aspect ratio. The eye is an N-dimensional position. Transform only ray displacements with the N×3 basis. Never rotate the eye around a world origin. The scene has no tunnel mask. Mode 3 folds the even-parity lattice into recursive octahedral branches. Preserve unwrapped camera positions for interpolation. Mode 0 uses Mandelbox and kaleidoscopic folds. Modes 1 and 2 remove Menger cells with planar or beveled boundaries. Use fragment(cfg.n,cfg.mode). Secondary rays reflect back into the same field. Distance is estimated across the orbit.\n\n## Scene'+block('json',j)+'Yaw, pitch, phase and twist are radians. Rotation rate is degrees per second. Hue and vertical field of view in settings are degrees. For animation sample scene.timeline at i / frameCount for i from 0 to frameCount minus one. Apply loopRoll = 2 * Math.PI * scene.timeline.turns * i / frameCount. Do not append frame zero. Discrete modes are stepped, quality is preview-only. Use the standalone HTML for complete playback and export code. For a still use the JS functions below with cfg = scene.settings, eye = scene.camera.origin and the three camera angles. Bind res to the drawing buffer size. The basis is a flat list of vec3 rows. Use uniform4fv for guests, facePlane, faceOrbit and faceWire, uniform1i for faces, uniform3fv for basis, eastAxis and upAxis, uniform1i for apparition and countGhost, uniform1fv for origin uniform1uiv for code, and uniform1i for pattern, units, material and bounces. Set tape = scene.timeline and pass time = i / frameCount to uniforms for frame-locked lighting. Pass tile = [0,0] unless rendering tiles.\n\n## Captured uniforms'+block('json',JSON.stringify(snapshot.params,null,2))+'## Vertex'+block('glsl',vertex)+'## Fragment'+block('glsl',fragment(cfg.n,cfg.mode))+'## Camera basis and shader generator'+block('js','const {cos,sin,PI,abs,min,max,hypot}=Math,rad=PI/180,stepped=[\'apparition\',\'pattern\',\'n\',\'mode\',\'material\',\'quality\',\'cruise\'];\n'+'const world='+JSON.stringify(world)+',hasKeys=()=>false,ghosts=()=>world.ghost,faceDistance='+faceDistance.toString()+';\n'+'const countFrames='+countFrames.toString()+';const wrap='+wrap.toString()+';\n'+[interval,channel,sample,lens,basis,carriedFaces,visitors,encodeSignal,lightUniforms].map(f=>f.toString()).join('\n')+'\n'+uniforms.toString()+'\n'+fragment.toString()),'text/markdown')
  }
 }
 function updateFraming(){
@@ -1605,7 +1664,7 @@ function setup(){
   const label=document.createElement('label');label.className='param';
   label.innerHTML='<span class="row">'+title+'<output id="v'+k+'"></output></span><input id="'+k+'" type="range" min="'+lo+'" max="'+hi+'" step="'+step+'">';
   $(group).append(label);
-  $(k).oninput=e=>{const value=+e.target.value;if(playing)stopPreview();cfg[k]=value;delete centers[k];refresh(k);dirty=true};
+  $(k).oninput=e=>{const value=+e.target.value;if(playing)stopPreview();cfg[k]=value;delete centers[k];if(['opening','scale','box','innerR','outerR','shift','twist','tail'].includes(k))world.past=[];refresh(k);dirty=true};
   $(k).setAttribute('aria-label',title);$(k).onpointerdown=()=>looking=true
  }
  window.addEventListener('pointerup',()=>looking=false);window.addEventListener('pointercancel',()=>looking=false);
