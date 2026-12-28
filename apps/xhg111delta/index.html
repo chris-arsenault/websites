@@ -186,7 +186,7 @@ uniform vec2 res,tile;
 uniform float opening,reflection;
 uniform int bounces,material;
 uniform float tail,scale,box,innerR,outerR,shift,hue,ink,fov,foil;
-uniform float zoom,limit,levelBase;
+uniform float zoom,limit,levelBase,clearing,sight;
 uniform vec2 pivotFold;
 // Surfaces of levels left behind that are still in view: normal and distance,
 // then the pattern coordinates they had.
@@ -495,27 +495,34 @@ vec3 trace(vec3 ray){
     float t=bias,eps=.00001;
     int steps=0;
     vec3 x;
-    bool hit=false;
+    bool hit=false,through=false;
+    int skipped=0;
     // First find the unobstructed hit. Only rays inside a figure need
     // another march, starting at the refraction point on that segment.
     for(int pass=0;pass<2;pass++){
       hit=false;
       for(int i=0;i<156;i++){
         x=start+t*ray;
-        float d=abs(field(x));
+        float f=field(x),d=abs(f);
         eps=max(grain,(travel+t)*fov*.32/res.y);
-        if(pass==0)steps=i;
+        // Look through whatever stands closer than the clear space, until the
+        // ray comes out into the open behind it.
+        if(bounce==0&&pass==0&&(through||t<clearing)){
+          through=f<eps*2.;
+          if(through){t+=max(d,.012+.01*t);skipped=i;continue;}
+        }
+        if(pass==0)steps=i-skipped;
         if(d<eps){hit=true;break;}
         t+=d*${mode?'0.97':'0.8'};
-        if(t>12. || (bounce>0 && i>=95))break;
+        if(t>12.*sight || (bounce>0 && i>=95))break;
       }
       if(pass==1||apparition==0||countGhost==0||opacityGhost<=0.)break;
       vec3 offset;float pivot;
-      intrude(start,ray,hit?t:12.,bounce,primary,travel,unfold,rgb,weight,offset,pivot);
+      intrude(start,ray,hit?t:12.*sight,bounce,primary,travel,unfold,rgb,weight,offset,pivot);
       if(dot(offset,offset)<1.e-11)break;
       start+=pivot*ray;
       travel+=pivot;
-      float trans=exp(-.082*pivot);
+      float trans=exp(-.082*pivot/sight);
       rgb+=weight*(1.-trans)*sky(ray);
       weight*=trans;
       ray=normalize(ray+offset);
@@ -555,7 +562,7 @@ vec3 trace(vec3 ray){
         lit+=spill*strength*incoming*(.72+.28*dye)*(.4+.6*edge)*(1.-recess);
       }
     }
-    float fog=exp(-.082*t)*(1.-smoothstep(5.,11.,t+travel));
+    float fog=exp(-.082*t/sight)*(1.-smoothstep(5.,11.,(t+travel)/sight));
     rgb+=weight*(1.-fog)*sky(ray);
     weight*=fog;
     // Light leaves the inlay before the backing's mirror response is applied.
@@ -951,10 +958,10 @@ reset:'M4 4v6h6M4 10a8 8 0 1 1 1 7',move:'M4 16l8-9 8 9'};
 function icon(name){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[name]+'"/></svg>'}
 const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false});
 const defaults={apparition:4,mirrorShare:.32,refraction:1,opacityGhost:.28,frequencyGhost:.54,ghostSize:1,pattern:1,spill:1,reach:1,strength:1.15,ambient:.66,density:3.2,bloom:1,widthLED:1,ledHue:150,ledOffset:0,roll:0,mode:1,quality:0,opening:.67,material:1,reflection:.34,bounces:1,n:4,tail:.42,depth:3,scale:3.25,box:1.1,innerR:.4,outerR:.9,shift:1.08,twist:.12,
- rate:12,tilt:.6,speed:.18,hue:215,ink:1,foil:1,fov:87};
-const presets=[{depth:3,hue:15}, {mode:2,depth:3,material:2,hue:245,opening:.74,tilt:.84,rate:8}, {mode:0}, {mode:0,scale:3.8,box:1,shift:1.13,twist:-.15,hue:35,tilt:.92,foil:1.35},
- {mode:0,n:5,scale:3.5,shift:1.26,box:.98,twist:.28,hue:184,foil:.42,rate:-9},
- {mode:0,n:4,scale:3.68,shift:1.08,box:1.1,innerR:.56,outerR:1.13,twist:.03,hue:301,rate:17,foil:1.55},
+ rate:12,tilt:.6,speed:.18,sight:1,clearing:0,hue:215,ink:1,foil:1,fov:87};
+const presets=[{depth:3,hue:15}, {mode:2,depth:3,material:2,hue:245,opening:.74,tilt:.84,rate:8}, {mode:0,clearing:1.6,sight:1.5}, {mode:0,clearing:1.6,sight:1.5,scale:3.8,box:1,shift:1.13,twist:-.15,hue:35,tilt:.92,foil:1.35},
+ {mode:0,clearing:1.1,sight:1.5,depth:3,n:5,scale:3.5,shift:1.26,box:.98,twist:.28,hue:184,foil:.42,rate:-9},
+ {mode:0,clearing:1.6,sight:1.5,depth:2,n:4,scale:3.68,shift:1.08,box:1.1,innerR:.56,outerR:1.13,twist:.03,hue:301,rate:17,foil:1.55},
  {mode:2,n:4,depth:2,material:2,reflection:.42,bounces:1,rate:10,tilt:.83,opening:.76,
   hue:235,fov:91,ambient:.2,strength:1.9,density:3.2,bloom:1.35,widthLED:1.25,ledHue:225},
  {mode:3,n:4,depth:4,twist:.31,opening:.62,rate:7,tilt:.77,speed:.24,material:1,reflection:.28,
@@ -966,7 +973,7 @@ rays:{reflection:['Reflectivity',0,1,.01],bounces:['Ray bounces',1,3,1]},
 geometry:{opening:['Opening',.4,1.06,.01],depth:['Detail',2,7,1],scale:['Scale',1.8,5,.01],box:['Box limit',.6,1.5,.01],innerR:['Inner radius',.1,.8,.01],outerR:['Inversion radius',.81,1.65,.01],shift:['Offset',.45,1.85,.01],twist:['Fold twist',-.8,.8,.01,' rad'],tail:['Axes 5–8 scale',.1,1,.01,'×']},
 motion:{rate:['Rotation',-45,45,1,'°/s'],tilt:['Higher-axis rate',0,2,.01,'×'],speed:['Flight speed',.01,1.5,.01]},
 surface:{hue:['Hue',0,360,1,'°'],foil:['Iridescence',0,2.5,.01],ink:['Ink',0,3,.01]},
-camera:{roll:['Camera roll',-180,180,.1,'°'],fov:['Field of view',45,119,1,'°']}};
+camera:{clearing:['Clear space',0,5,.05],sight:['Sight',.6,2,.05,'×'],roll:['Camera roll',-180,180,.1,'°'],fov:['Field of view',45,119,1,'°']}};
 const specs=Object.assign({},...Object.values(groups));
 let loopRoll=0;
 let cfg,eye,yaw,pitch,phase,paused=matchMedia('(prefers-reduced-motion: reduce)').matches,auto=true,dirty=true,baseScene,program,nCompiled,loc={},snapshot,timer;
@@ -1001,7 +1008,7 @@ function sync(){
 // The flight has no fixed scale. world.size is the visitor's size in units of
 // the first fold, and follows the space around them. world.frame carries the
 // camera through folds that have been left behind, world.level counts them.
-const horizon=10;
+const reach=()=>10*cfg.sight;
 let world;
 const newWorld=()=>({size:1,level:0,frame:unit(cfg.n),ghost:[0,0,0],faces:[],past:[]});
 // Clearance the visitor keeps, in units of their own size.
@@ -1061,7 +1068,7 @@ const apply=(m,v)=>m.map(row=>row.reduce((s,x,i)=>s+x*v[i],0));
 // distance to their nearest crease or opening. Only from inside can the flight
 // leave them behind.
 function descend(point=eye,size=world.size,test=false){
- const {mode,scale,box,shift,twist,outerR,innerR,opening,tail}=cfg,far=1.3*horizon*size,n=cfg.n,left=[];
+ const {mode,scale,box,shift,twist,outerR,innerR,opening,tail}=cfg,far=1.3*reach()*size,n=cfg.n,left=[];
  let z=point.map(x=>x-4*Math.round(x/4));
  if(mode===1||mode===2){
   const s=z.map(abs).sort((a,b)=>b-a),gap=(mode===1?opening-s[1]:(opening*1.28-s[1]-.6*s[2])*.857493);
@@ -1114,7 +1121,7 @@ function descend(point=eye,size=world.size,test=false){
    if(r<innerR)k*=(outerR/innerR)**2;
    else if(r<outerR){
     // Inside the inversion shell the fold bends space. Follow its derivative.
-    if(!test&&horizon**2*size*g>.06*r)return false;
+    if(!test&&reach()**2*size*g>.06*r)return false;
     k*=(outerR/r)**2;bent=true;
     const u=z.map(x=>x/r),dot=rows[0].map((_,c)=>rows.reduce((q,row,i)=>q+row[c]*u[i],0));
     rows=rows.map((row,i)=>row.map((x,c)=>x-2*u[i]*dot[c]));
@@ -1153,13 +1160,13 @@ function rebase(point,rows,g){
  }
 }
 function carry(point,rows,g,levels,near,left,bent=left.length&&cfg.mode===0){
- const known=[...world.faces.map(f=>({...f,c:faceDistance(f,eye)})),...left],seen=f=>f.c>-1.3*horizon*world.size,all=known.filter(seen);
+ const known=[...world.faces.map(f=>({...f,c:faceDistance(f,eye)})),...left],seen=f=>f.c>-1.3*reach()*world.size,all=known.filter(seen);
  // Surfaces dropped here limit how far this hand-off holds.
  for(const f of known)if(!seen(f))near=min(near,-f.c);
  // It holds no further than the hand-offs before it.
  const last=world.past.at(-1);
  if(last)near=min(near,last.near-hypot(...eye.map((x,i)=>x-last.to[i])));
- if(all.length>4||near<1.3*horizon*world.size)return false;
+ if(all.length>4||near<1.3*reach()*world.size)return false;
  world.past.push({from:eye,to:point,rows,g,levels,near:near*g,limit:g*min(world.size*(bent?1.6:30),last?.limit??Infinity),faces:world.faces});
  if(world.past.length>400)world.past.shift();
  world.faces=all.map(f=>({...f,n:apply(rows,f.n),c:f.c*g,at:point,scale:f.scale/g}));
@@ -1171,7 +1178,7 @@ function ascend(){
  const e=world.past.at(-1);
  if(!e)return false;
  const moved=eye.map((x,i)=>x-e.to[i]);
- if(hypot(...moved)+horizon*world.size<e.near&&world.size<e.limit)return false;
+ if(hypot(...moved)+reach()*world.size<e.near&&world.size<e.limit)return false;
  const back=flipped(e.rows);
  world.past.pop();world.faces=e.faces;world.level-=e.levels;
  rebase(along(e.from,apply(back,moved),1/e.g),back,1/e.g);
@@ -1306,7 +1313,7 @@ function carriedFaces(){
 }
 function uniforms(time=liveLight){
  const {tail,scale,box,innerR,outerR,shift,twist,hue,ink,foil,fov,depth}=cfg;
- return {...(cfg.mode===3?{}:carriedFaces()),...visitors(time),...lightUniforms(tape,time),tile:[0,0],opening:cfg.opening,material:cfg.material,bounces:cfg.bounces,reflection:cfg.reflection,tail,scale,box,innerR,outerR,shift,pivotFold:[cos(twist),sin(twist)],hue:hue*rad,ink,foil,fov:Math.tan(fov*rad/2),zoom:world.size,limit:[4,3,3,1.78][cfg.mode]**depth,levelBase:world.level%4096,basis:basis().flat().map(x=>x*world.size),origin:eye.map(x=>x-4*Math.round(x/4)),res:[canvas.width,canvas.height]};
+ return {...(cfg.mode===3?{}:carriedFaces()),...visitors(time),...lightUniforms(tape,time),tile:[0,0],opening:cfg.opening,material:cfg.material,bounces:cfg.bounces,reflection:cfg.reflection,tail,scale,box,innerR,outerR,shift,pivotFold:[cos(twist),sin(twist)],hue:hue*rad,ink,foil,fov:Math.tan(fov*rad/2),zoom:world.size,clearing:cfg.clearing,sight:cfg.sight,limit:[4,3,3,1.78][cfg.mode]**depth,levelBase:world.level%4096,basis:basis().flat().map(x=>x*world.size),origin:eye.map(x=>x-4*Math.round(x/4)),res:[canvas.width,canvas.height]};
 }
 function render(params=uniforms(),width=canvas.width,height=canvas.height){
  if(!gl)return;
