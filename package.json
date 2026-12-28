@@ -1,0 +1,15 @@
+{
+  "name": "arcana-websites",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.30.2",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "voltaflora": "github:chris-arsenault/voltaflora#main&path:/frontend"
+  },
+  "devDependencies": {
+    "vite": "^7.3.8"
+  }
+}

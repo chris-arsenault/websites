@@ -1,0 +1,58 @@
+name: Follow Voltaflora main
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: follow-main
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Find a new passing Voltaflora commit
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=chris-arsenault/voltaflora
+          tip=$(git ls-remote --exit-code "https://github.com/$repo.git" refs/heads/main | cut -f1)
+          if grep -q "$repo/tar.gz/$tip" pnpm-lock.yaml; then exit 0; fi
+          passed=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?head_sha=$tip&branch=main&status=success" --jq .total_count)
+          if [ "$passed" -gt 0 ]; then echo "tip=$tip" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/setup-node@v6
+        if: steps.find.outputs.tip
+        with:
+          node-version: "24"
+      - name: Build with the checked revision and refresh the lockfile
+        id: update
+        if: steps.find.outputs.tip
+        env:
+          TIP: ${{ steps.find.outputs.tip }}
+        run: |
+          set -euo pipefail
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm update voltaflora --no-save
+          grep -q "voltaflora/tar.gz/$TIP" pnpm-lock.yaml || exit 0
+          pnpm run build
+          test "$(git diff --name-only)" = pnpm-lock.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update Voltaflora to ${TIP:0:7}" -- pnpm-lock.yaml
+          git push origin HEAD:main
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+      - name: Trigger publishing for the bot push
+        if: steps.update.outputs.pushed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run publish.yml --ref main

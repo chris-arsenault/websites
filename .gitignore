@@ -1,3 +1,5 @@
 .idea/
 .env
 .sulion-paste/
+node_modules/
+dist/

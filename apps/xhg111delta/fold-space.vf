@@ -1,0 +1,61 @@
+Voltaflora project 1 "Fold space"
+Master volume 0.48
+
+Patch "Glass interference"
+Voices 3
+Add macro as space
+Configure space.names ["Twist","Scale","Reflection","Density"]
+Add macro as light
+Configure light.names ["Hue","Emission","Opening","Iterations"]
+Add osc3 as glass
+Set glass.Wave1 to Tri
+Set glass.Tune1 to -12
+Set glass.Wave2 to Saw
+Set glass.Level2 to 0.28
+Set glass.Wave3 to Sine
+Set glass.Tune3 to 7
+Set glass.Level3 to 0.08
+Add filter
+Set filter.Cutoff to 155 Hz
+Set filter.Res to 0.14
+Add env
+Set env.Attack to 320 ms
+Set env.Decay to 800 ms
+Set env.Sustain to 0.72
+Set env.Release to 970 ms
+Add vca
+Set vca.Level to 0.48
+Add chorus
+Set chorus.Rate to 0.08 Hz
+Set chorus.Depth to 0.16
+Add reverb as room
+Set room.Decay to 3.8 s
+Set room.Mix to 0.17
+Connect note.Pitch to glass.Pitch
+Connect note.Gate to env.Gate
+Connect glass.Out to filter.In
+Connect filter.Out to vca.In
+Connect env.Env to vca.CV
+Connect vca.Out to chorus.In
+Connect chorus.Out to room.In
+Connect room.Out to instrument
+Map space.A to glass.Fine2 by 0.18 with {"slew":110}
+Map space.A to chorus.Depth by 0.68 with {"slew":85}
+Map space.B to filter.Cutoff by 0.23 with {"slew":120}
+Map space.C to room.Mix by 0.6 with {"slew":120}
+Map space.C to room.Decay by 0.32 with {"slew":220}
+Map space.D to glass.Level3 by 0.65 with {"slew":80}
+Map light.A to filter.Res by 0.48 with {"slew":120}
+Map light.B to glass.Level2 by 0.55 with {"slew":90}
+Map light.C to filter.Cutoff by 0.38 with {"slew":120}
+Map light.D to chorus.Rate by 0.54 with {"slew":160}
+
+Sketch "Orbit"
+Bars 2
+Tempo 60
+Play D3 at 0 for 15
+Play A3 at 3 for 10
+Play E4 at 8 for 8
+Play D3 at 16 for 15
+Play G3 at 18 for 11
+Play C4 at 23 for 8

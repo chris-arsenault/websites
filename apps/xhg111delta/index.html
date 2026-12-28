@@ -127,7 +127,7 @@ body.recording:not(.clean) #stage{margin-right:384px}
 </div>
 </div><aside id="menu" aria-label="Flight settings">
 <header><svg class="mark" viewBox="0 0 36 36"><path d="M18 2 34 11 34 25 18 34 2 25 2 11Z M18 2 25 22 2 11 M34 11 11 22 18 2 M18 34 11 22 25 22Z M2 25 18 16 34 25"/></svg><strong>XHG111Delta</strong>
-<button class="push" id="focus" title="Hide menu" aria-label="Hide menu" data-icon="close">Esc</button></header>
+<button class="push" id="sound" aria-pressed="false">Sound</button><button id="focus" title="Hide menu" aria-label="Hide menu" data-icon="close">Esc</button></header>
 <div class="deck">
 <div class="tools"><select aria-label="Scene" id="preset"><option>Crystal grid</option><option>Mirror cut</option><option>Prism vault</option><option>Solar lattice</option><option>Electric ice</option><option>Violet bloom</option><option>Neon relay</option><option>Octahedral reef</option><option disabled>Imported scene</option></select><button id="play" data-icon="pause"></button><button id="home" title="Recenter" aria-label="Recenter" data-icon="home"></button><button title="Reset scene" aria-label="Reset scene" id="reset" data-icon="reset"></button></div>
 <div class="switches">
@@ -165,6 +165,7 @@ body.recording:not(.clean) #stage{margin-right:384px}
 <hr>
 <button id="png">Render PNG · 3840 px</button><button id="source">Standalone app · HTML</button><button id="json">Scene + timeline · JSON</button><button id="agent">Agent handoff · Markdown</button></dialog>
 <script type="application/json" id="seed">null</script>
+<script data-xhg111delta><!-- bundle sound.ts as FlightSound --></script>
 <script data-xhg111delta>
 // XHG111Delta · generator for a 3–8 dimensional kaleidoscopic IFS
 const vertex = `#version 300 es
@@ -1005,9 +1006,10 @@ function openPoint(){
  return best;
 }
 function recenter(){cfg.roll=0;eye=openPoint();phase=.28;yaw=pitch=0;flightTime=0;centers={};sync()}
-function preset(i){cfg={...defaults,...presets[i]};recenter();baseScene=state()}
+function preset(i){sound.restore();cfg={...defaults,...presets[i]};recenter();baseScene=state()}
 const sceneFormat='xhg111delta/8';
-function state(){return {format:sceneFormat,drifting,liveLight,timeline:structuredClone(tape),cursor,size:+$('size').value,settings:{...cfg},camera:{origin:eye.slice(),yaw,pitch,phase},cruise:auto}}
+const sound=FlightSound.connect($('sound'),specs,()=>cfg,notify);
+function state(){return {format:sceneFormat,voltaflora:sound.scene(),drifting,liveLight,timeline:structuredClone(tape),cursor,size:+$('size').value,settings:{...cfg},camera:{origin:eye.slice(),yaw,pitch,phase},cruise:auto}}
 function restore(data){
  if(data?.format!==sceneFormat)throw Error('Unsupported scene format. Expected '+sceneFormat+'.');
  const {settings:s,camera:c}=data;
@@ -1023,6 +1025,7 @@ function restore(data){
   if(!Number.isFinite(s[k])||s[k]<a||s[k]>b)throw Error('Invalid '+k);
  }
  if(!Array.isArray(c.origin)||c.origin.length!==s.n||![...c.origin,c.phase,c.yaw,c.pitch].every(x=>Number.isFinite(x)&&abs(x)<1e7))throw Error('Invalid camera');
+ sound.restore(data.voltaflora);
  cfg=Object.fromEntries(Object.keys(defaults).map(k=>[k,s[k]]));
  drifting=data.drifting;centers={};flightTime=0;liveLight=data.liveLight;tape=structuredClone(seq);cursor=data.cursor;$('size').value=data.size;playing=false;track='all';
  loopRoll=hasKeys()?2*PI*tape.turns*cursor/countFrames():0;
@@ -1199,6 +1202,7 @@ function frame(now){
  if(!playing)move(dt);
  if(!playing&&!document.body.classList.contains('clean')&&(auto||keys.size||held.size||!paused))poseControls();
  if(!dirty&&!moving&&idle>=2)return;
+ sound.frame();
  if(!moving&&!dirty&&idle===1&&now-lastEdit<420)return;
  if(moving||dirty)lastEdit=now;
  idle=moving||dirty?0:idle+1;dirty=false;
@@ -1272,8 +1276,13 @@ async function renderPNG(){
  }catch(err){$('report').textContent=err.message}
  finally{surface?.close();dirty=true;btn.textContent=label;setBusy(false)}
 }
-function exportScene(kind){
- const j=JSON.stringify(snapshot.scene,null,2).replaceAll('<','\\u003c'),file='xhg111delta-'+cfg.n+'d';
+async function exportScene(kind){
+ const scene={...snapshot.scene};
+ if(kind==='source'){
+  try{scene.voltaflora=await sound.standalone(scene.voltaflora)}
+  catch(err){$('report').textContent=err.message;return}
+ }
+ const j=JSON.stringify(scene,null,2).replaceAll('<','\\u003c'),file='xhg111delta-'+cfg.n+'d';
  if(kind==='json')download(file+'.json',j,'application/json');
  if(kind==='source'){
   const standalone=template.replace('<script type="application/json" id="seed">'+originalSeed+'</scr'+'ipt>',()=>'<script type="application/json" id="seed">'+j+'</scr'+'ipt>');
