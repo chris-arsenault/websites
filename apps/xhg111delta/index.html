@@ -138,7 +138,9 @@ body.recording:not(.clean) #stage{margin-right:384px}
 <div class="panels"><button id="displayToggle" aria-expanded="false" aria-label="Display" aria-controls="displayBlock" data-icon="sun">Display</button><button id="mathToggle" aria-expanded="false" aria-label="Math" aria-controls="mathBlock" data-icon="layers">Math</button></div>
 </div>
 <div id="blocks">
-<div id="displayBlock" hidden><section><h2 data-icon="lens">Rendering</h2>
+<div id="displayBlock" hidden><section><h2 data-icon="orbit">Presences</h2>
+<label class="pair">Form<select id="apparition"><option value="0">Off</option><option value="1">Shadows</option><option value="2">Watchers</option><option value="3">Static</option><option value="4">Mixed</option></select></label>
+<div id="spirits"></div></section><section><h2 data-icon="lens">Rendering</h2>
 <label class="pair">Resolution<select id="quality"><option value="0">Adaptive</option><option value="1">Native</option><option value="2">1.5× native</option><option value="3">2× native</option></select></label>
 <label class="pair">Reflections<select id="material"><option value="0">Off</option><option value="1">Polished</option><option value="2">Mirror panels</option></select></label>
 <div id="rays"></div>
@@ -184,7 +186,10 @@ uniform vec2 res,tile;
 uniform float opening,reflection;
 uniform int bounces,material;
 uniform float tail,scale,box,innerR,outerR,shift,twist,hue,ink,fov,foil;
-uniform int depth,pattern,units;
+uniform int depth,pattern,units,apparition,countGhost;
+uniform float opacityGhost,ghostSize,ghostTime;
+uniform vec4 guests[32];
+uniform vec3 upAxis;
 uniform highp uint code[16];
 uniform float spill,reach,ledHue,ledOffset,cycle,strength,density,bloom,widthLED,ambient;
 vec3 wire;
@@ -356,6 +361,76 @@ vec3 irradiance(vec3 x,vec3 N,float eps,float level){
   }
   return total*(.55*sqrt(widthLED));
 }
+// Analytic soft volumes clipped to the current ray segment.
+float vapor(vec3 p,vec3 d,float endT,vec3 center,vec3 radii){
+  vec3 q=(p-center)/radii,v=d/radii;
+  float vv=dot(v,v),t=-dot(q,v)/vv;
+  vec3 nearP=q+v*t;
+  float r2=dot(nearP,nearP),k=sqrt(vv);
+  float portion=smoothstep(-.82,.82,(endT-t)*k)-smoothstep(-.82,.82,-t*k);
+  return portion*(1.-smoothstep(.58,1.37,r2));
+}
+void intrude(vec3 start,vec3 ray,float limit,inout vec3 rgb,inout float weight){
+  for(int i=0;i<32;i++){
+    if(i>=countGhost)break;
+    vec3 center=guests[i].xyz;
+    float id=guests[i].w;
+    float size=ghostSize*(.14+.06*fract(id*57.));
+    vec3 r=center-start;
+    float nearT=clamp(dot(r,ray),0.,limit);
+    if(length(r-nearT*ray)>size*.82)continue;
+    float angle=6.2831853*(ghostTime+id);
+    float fade=smoothstep(.55,1.05,length(center)/size)*(1.-smoothstep(.32,.48,length(center)));
+    fade*=.14+.86*smoothstep(-.76,.85,sin(angle));
+    if(fade<.001)continue;
+    vec3 f=normalize(-center);
+    vec3 right=cross(f,upAxis);
+    if(dot(right,right)<.00001)continue;
+    right=normalize(right);
+    mat3 local=transpose(mat3(right,cross(right,f),f));
+    vec3 p=local*(-r)/size,d=local*ray;
+    float endT=limit/size;
+    vec3 q=p+d*(nearT/size);
+    float bands=sin(39.*q.y+angle*2.+4.*sin(17.*q.y-angle));
+    float grain=fract(52.982*fract(dot(floor(q.xy*410.),vec2(.06711,.005837))+floor(ghostTime*96.)*.013));
+    int kind=apparition==4?(id<.48?1:id<.72?2:3):apparition;
+    bool stat=kind==3;
+    p.x+=.013*bands+(stat?.026*(grain-.5):0.);
+    p.y+=.025*sin(angle*2.);
+    float mask=0.,eyes=0.;
+    if(kind!=2){
+      float lean=.028*sin(angle);
+      mask=vapor(p,d,endT,vec3(lean,.32,0),vec3(.099,.137,.109));
+      mask=max(mask,vapor(p,d,endT,vec3(lean*.5,.19,0),vec3(.056,.108,.075)));
+      mask=max(mask,vapor(p,d,endT,vec3(0,.075,0),vec3(.226,.085,.11)));
+      mask=max(mask,vapor(p,d,endT,vec3(0,-.145,0),vec3(.164,.32,.105)));
+      for(int side=-1;side<=1;side+=2){
+        float s=float(side);
+        mask=max(mask,vapor(p,d,endT,vec3(s*.207,-.118,0),vec3(.049,.24,.071)));
+        mask=max(mask,vapor(p,d,endT,vec3(s*.093,-.43,0),vec3(.074,.245,.082)));
+      }
+      mask*=smoothstep(-.61,-.08,q.y)*(.91+.09*bands);
+      if(stat)mask*=.16+1.06*grain;
+    }else{
+      // Paired, tapered eyelids with a dark iris and pinpoint catchlight.
+      float t=p.z/max(.001,-d.z);
+      vec2 e=p.xy+t*d.xy;
+      e.x=abs(e.x)-.166;
+      e.y-=.16*e.x;
+      float lid=.054*(.06+.94*smoothstep(.0,.07,abs(fract(ghostTime*2.+id)-.5)));
+      float shape=e.x*e.x/.015129+abs(e.y)/lid;
+      float pupil=length(e);
+      float clip=smoothstep(0.,.06,t)*smoothstep(0.,.06,endT-t);
+      eyes=clip*((1.-smoothstep(.68,1.15,shape))*(.21+.66*smoothstep(.032,.046,pupil))+
+        .86*(1.-smoothstep(.003,.014,length(e-vec2(.013,.008))))*step(.025,lid));
+      mask=clip*.8*exp(-dot(e*vec2(6.,10.),e*vec2(6.,10.)));
+    }
+    float alpha=clamp(opacityGhost*fade*mask,0.,.93);
+    vec3 smoke=stat?vec3(.35,.39,.48):vec3(.022,.015,.052);
+    rgb+=weight*(alpha*smoke+opacityGhost*fade*eyes*vec3(.65,.88,1.));
+    weight*=1.-alpha;
+  }
+}
 vec3 trace(vec3 ray){
   vec3 rgb=vec3(0),start=vec3(0);
   float weight=1.,travel=0.,bias=.003;
@@ -373,6 +448,7 @@ vec3 trace(vec3 ray){
       t+=d*${mode?'0.97':'0.8'};
       if(t>22. || (bounce>0 && i>=95))break;
     }
+    if(countGhost>0&&opacityGhost>0.)intrude(start,ray,hit?t:22.,rgb,weight);
     if(!hit){rgb+=weight*sky(ray);break;}
     vec3 o=orbit,local=wire;
     vec2 k=vec2(1,-1)*eps*.85;
@@ -438,10 +514,10 @@ void main(){
 <script data-xhg111delta>
 // Track times are normalized fractions of one cycle. The endpoint is frame zero.
 const cameraKeys=['origin','yaw','pitch','phase'];
-const stepped=['pattern','n','mode','material','quality','cruise'];
+const stepped=['apparition','pattern','n','mode','material','quality','cruise'];
 const fpsChoices=[24,25,30,50,60];
 const wrap=(v,p=1)=>((v%p)+p)%p;
-const blank=()=>({message:'UON',repeats:2,lightStart:0,seconds:8,fps:30,turns:0,curve:'smooth',tracks:{},base:null});
+const blank=()=>({message:'UON',repeats:2,ghostStart:0,lightStart:0,seconds:8,fps:30,turns:0,curve:'smooth',tracks:{},base:null});
 let tape=blank(),cursor=0,playing=false,track='all',playEpoch=0;
 const countFrames=(seq=tape)=>Math.round(seq.seconds*seq.fps);
 const hasKeys=()=>Object.keys(tape.tracks).length>0;
@@ -449,7 +525,7 @@ function readPose(){
  return {...cfg,origin:eye.concat(Array(8-eye.length).fill(0)),yaw,pitch,phase,cruise:+auto};
 }
 function trackNames(){
- return {all:'Entire scene',camera:'Camera pose',origin:'Position',yaw:'Yaw',pitch:'Pitch',phase:'Rotation phase',pattern:'Lighting pattern',n:'Dimensions',mode:'Fold type',material:'Reflections',quality:'Preview resolution',cruise:'Cruise',...Object.fromEntries(Object.entries(specs).map(([k,v])=>[k,v[0]]))};
+ return {all:'Entire scene',camera:'Camera pose',origin:'Position',yaw:'Yaw',pitch:'Pitch',phase:'Rotation phase',apparition:'Presence form',pattern:'Lighting pattern',n:'Dimensions',mode:'Fold type',material:'Reflections',quality:'Preview resolution',cruise:'Cruise',...Object.fromEntries(Object.entries(specs).map(([k,v])=>[k,v[0]]))};
 }
 const scope=k=>k==='all'?[...Object.keys(defaults),...cameraKeys,'cruise']:k==='camera'?[...cameraKeys,'roll','fov']:[k];
 function interval(points,t){
@@ -512,11 +588,12 @@ function setPose(p){
 }
 function validateTape(seq){
  if(!seq||!Number.isFinite(seq.seconds)||seq.seconds<1||seq.seconds>120||!fpsChoices.includes(seq.fps)||!Number.isInteger(seq.turns)||abs(seq.turns)>8||!['smooth','linear'].includes(seq.curve)||!seq.tracks||typeof seq.tracks!=='object'||Array.isArray(seq.tracks))throw Error('Invalid timeline');
+ if(!Number.isFinite(seq.ghostStart)||seq.ghostStart<0||seq.ghostStart>=1)throw Error('Invalid presence phase');
  if(typeof seq.message!=='string'||seq.message.length>18||!/^[A-Z0-9]+( [A-Z0-9]+)*$/.test(seq.message)||!Number.isInteger(seq.repeats)||seq.repeats<1||seq.repeats>24||!Number.isFinite(seq.lightStart)||seq.lightStart<0||seq.lightStart>=1)throw Error('Invalid lighting sequence');
  const names=scope('all');
  function check(k,v){
   if(k==='origin')return Array.isArray(v)&&v.length===8&&v.every(x=>Number.isFinite(x)&&abs(x)<1e7);
-  const [lo,hi]=specs[k]?.slice(1,3)??({pattern:[0,4],n:[3,8],mode:[0,3],material:[0,2],quality:[0,3],cruise:[0,1]}[k]||[-1e7,1e7]);
+  const [lo,hi]=specs[k]?.slice(1,3)??({apparition:[0,4],pattern:[0,4],n:[3,8],mode:[0,3],material:[0,2],quality:[0,3],cruise:[0,1]}[k]||[-1e7,1e7]);
   return Number.isFinite(v)&&v>=lo&&v<=hi&&(![...stepped,'depth','bounces'].includes(k)||Number.isInteger(v));
  }
  if(seq.base&&(!names.every(k=>check(k,seq.base[k]))||Object.keys(seq.base).length!==names.length))throw Error('Invalid timeline pose');
@@ -552,6 +629,7 @@ function addKey(which=track){
  const pose=readPose();
  if(!tape.base){
   tape.base=pose;
+  tape.ghostStart=wrap(tape.ghostStart+liveLight-cursor/countFrames());
   tape.lightStart=wrap(tape.lightStart+(liveLight-cursor/countFrames())*tape.repeats);
   liveLight=cursor/countFrames();
  }
@@ -718,7 +796,7 @@ let rendering=false,aborted=false;
 const sizes=[[640,360],[1280,720],[1920,1080],[3840,2160],[2160,3840]];
 function videoInfo(){
  const [w,h]=sizes[+$('size').value],total=countFrames();
- const cuts=['pattern','n','mode','material','depth','bounces'].filter(k=>new Set(tape.tracks[k]?.map(x=>x.v)).size>1);
+ const cuts=['apparition','pattern','n','mode','material','depth','bounces'].filter(k=>new Set(tape.tracks[k]?.map(x=>x.v)).size>1);
  $('filmInfo').textContent=hasKeys()?w+' × '+h+' · '+total+' frames · '+tape.fps+' fps'+(cuts.length?' · Discrete changes in '+cuts.map(k=>trackNames()[k]).join(', '):''):'No keyframes';
  $('movie').disabled=!gl||!hasKeys()||rendering;
 }
@@ -798,7 +876,7 @@ lens:'M2 6h6l2-3h4l2 3h6v14H2Z M16 13a4 4 0 1 0-8 0 4 4 0 1 0 8 0',
 reset:'M4 4v6h6M4 10a8 8 0 1 1 1 7',move:'M4 16l8-9 8 9'};
 function icon(name){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[name]+'"/></svg>'}
 const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false});
-const defaults={pattern:1,spill:1,reach:1,strength:1.15,ambient:.66,density:3.2,bloom:1,widthLED:1,ledHue:150,ledOffset:0,roll:0,mode:1,quality:0,opening:.67,material:1,reflection:.34,bounces:1,n:4,tail:.42,depth:7,scale:3.25,box:1.1,innerR:.4,outerR:.9,shift:1.08,twist:.12,
+const defaults={apparition:4,opacityGhost:.28,frequencyGhost:.54,ghostSize:1,pattern:1,spill:1,reach:1,strength:1.15,ambient:.66,density:3.2,bloom:1,widthLED:1,ledHue:150,ledOffset:0,roll:0,mode:1,quality:0,opening:.67,material:1,reflection:.34,bounces:1,n:4,tail:.42,depth:7,scale:3.25,box:1.1,innerR:.4,outerR:.9,shift:1.08,twist:.12,
  rate:12,tilt:.6,speed:.18,hue:215,ink:1,foil:1,fov:87};
 const presets=[{depth:3,hue:15}, {mode:2,depth:3,material:2,hue:245,opening:.74,tilt:.84,rate:8}, {mode:0}, {mode:0,scale:3.8,box:1,shift:1.13,twist:-.15,hue:35,tilt:.92,foil:1.35},
  {mode:0,n:5,scale:3.5,shift:1.26,box:.98,twist:.28,hue:184,foil:.42,rate:-9},
@@ -808,6 +886,7 @@ const presets=[{depth:3,hue:15}, {mode:2,depth:3,material:2,hue:245,opening:.74,
  {mode:3,n:4,depth:5,twist:.31,opening:.62,rate:7,tilt:.77,speed:.24,material:1,reflection:.28,
   fov:86,ambient:.39,strength:1.5,density:2.15,ledHue:202,hue:244}];
 const groups={
+spirits:{opacityGhost:['Opacity',0,1,.01],frequencyGhost:['Density',0,1,.01],ghostSize:['Size',.45,1.6,.01,'×']},
 lights:{strength:['Emission',0,3,.05],spill:['Light spill',0,2.5,.05],reach:['Spill distance',.2,2.5,.05],ambient:['Surface brightness',.025,1,.025],density:['Strip density',1,9,.1],widthLED:['Strip width',.3,2.5,.05],bloom:['Glow radius',.2,2.5,.05],ledHue:['Light hue',0,360,1,'°'],ledOffset:['Signal phase',0,1,.01]},
 rays:{reflection:['Reflectivity',0,1,.01],bounces:['Ray bounces',1,3,1]},
 geometry:{opening:['Opening',.4,1.06,.01],depth:['Iterations',2,12,1],scale:['Scale',1.8,5,.01],box:['Box limit',.6,1.5,.01],innerR:['Inner radius',.1,.8,.01],outerR:['Inversion radius',.81,1.65,.01],shift:['Offset',.45,1.85,.01],twist:['Fold twist',-.8,.8,.01,' rad'],tail:['Axes 5–8 scale',.1,1,.01,'×']},
@@ -835,6 +914,7 @@ function sync(){
  $('drift').setAttribute('aria-pressed',drifting);
  document.body?.classList.toggle('manual',!auto);
  for(const id of ['mode','quality','material'])$(id).value=cfg[id];
+ $('apparition').value=cfg.apparition; $('spirits').hidden=!cfg.apparition;
  lightPanel();
  $('rays').hidden=!cfg.material;
  $('opening').parentElement.hidden=!cfg.mode;
@@ -878,7 +958,7 @@ function openPoint(){
 }
 function recenter(){cfg.roll=0;eye=openPoint();phase=.28;yaw=pitch=0;flightTime=0;centers={};sync()}
 function preset(i){cfg={...defaults,...presets[i]};recenter();baseScene=state()}
-const sceneFormat='xhg111delta/6';
+const sceneFormat='xhg111delta/7';
 function state(){return {format:sceneFormat,drifting,liveLight,timeline:structuredClone(tape),cursor,size:+$('size').value,settings:{...cfg},camera:{origin:eye.slice(),yaw,pitch,phase},cruise:auto}}
 function restore(data){
  if(data?.format!==sceneFormat)throw Error('Unsupported scene format. Expected '+sceneFormat+'.');
@@ -887,7 +967,7 @@ function restore(data){
  if(typeof data.drifting!=='boolean')throw Error('Invalid drift setting');
  if(!Number.isFinite(data.liveLight)||data.liveLight<0||data.liveLight>=1)throw Error('Invalid light clock');
  if(!Number.isInteger(data.cursor)||data.cursor<0||data.cursor>=countFrames(seq)||!Number.isInteger(data.size)||!sizes[data.size])throw Error('Invalid playhead');
- for(const [key,limit] of Object.entries({mode:3,quality:3,material:2,bounces:3,pattern:4}))
+ for(const [key,limit] of Object.entries({mode:3,quality:3,material:2,bounces:3,apparition:4,pattern:4}))
   if(!Number.isInteger(s[key])||s[key]<0||s[key]>limit)throw Error('Invalid '+key);
  if(!Number.isInteger(s.n)||s.n<3||s.n>8||!Number.isInteger(s.depth))throw Error('Invalid dimensions or iteration count.');
  for(let k in specs){
@@ -901,13 +981,13 @@ function restore(data){
  drawTimeline();
  eye=c.origin.slice();yaw=c.yaw;pitch=c.pitch;phase=c.phase;paused=true;auto=data.cruise===true;sync()
 }
-function basis(){
+function basis(dim=cfg.n){
  const a=cos(yaw),b=sin(yaw),c=cos(pitch),s=sin(pitch),r=cos(phase+loopRoll+cfg.roll*rad),t=sin(phase+loopRoll+cfg.roll*rad);
  let m=[[a*r-b*s*t,-a*t-b*s*r,b*c],[c*t,c*r,s],[-b*r-a*s*t,b*t-a*s*r,a*c]];
  function rotate(i,j,v){
   let x=m[i],y=m[j];m[i]=x.map((f,k)=>cos(v)*f-sin(v)*y[k]);m[j]=y.map((f,k)=>sin(v)*x[k]+cos(v)*f);
  }
- for(let j=3;j<cfg.n;j++){
+ for(let j=3;j<dim;j++){
   m.push([0,0,0]);
   const a=phase*(1+.21*(j-3));
   if(cfg.mode)rotate((j-3)%3,j,cfg.tilt*.38*sin(a+.9*j));
@@ -941,9 +1021,30 @@ function lightPanel(){
  const dot=countFrames()/(tape.repeats*units);
  $('morseTiming').textContent='Rapid flashes · '+Math.round(dot*1000/tape.fps)+' ms per dot'+(dot<2?' · ⚠':'');
 }
+// Independent, unwrapped 3D lattice. Pack nearby visitors in camera space.
+function visitors(time){
+ const {apparition,opacityGhost,frequencyGhost,ghostSize}=cfg;
+ const axes=basis(3),upAxis=axes[1],nearby=[],step=.32;
+ if(apparition&&opacityGhost&&frequencyGhost){
+  const [x,y,z]=eye.map(v=>Math.floor(v/step));
+  for(let i=x-2;i<=x+2;i++)for(let j=y-2;j<=y+2;j++)for(let k=z-2;k<=z+2;k++){
+   let h=Math.imul(i,73856093)^Math.imul(j,19349663)^Math.imul(k,83492791)^1049;
+   function rand(){h=Math.imul(h^(h>>>16),0x45d9f3b)+17|0;return (h>>>0)/4294967296}
+   if(rand()>frequencyGhost)continue;
+   const pos=[i,j,k].map((n,a)=>(n+.08+.84*rand())*step-eye[a]);
+   const dist=hypot(...pos);
+   if(dist>=.48)continue;
+   const v=[0,1,2].map(c=>axes.reduce((s,row,a)=>s+row[c]*pos[a],0));
+   nearby.push({dist,data:[...v,rand()]})
+  }
+ }
+ nearby.sort((a,b)=>a.dist-b.dist);
+ const guests=nearby.slice(0,32).flatMap(o=>o.data);
+ return {apparition,opacityGhost,ghostSize,ghostTime:wrap(time+tape.ghostStart),upAxis,countGhost:guests.length/4,guests:guests.length?guests:[0,0,0,0]}
+}
 function uniforms(time=liveLight){
  const {tail,scale,box,innerR,outerR,shift,twist,hue,ink,foil,fov,depth}=cfg;
- return {...lightUniforms(tape,time),tile:[0,0],opening:cfg.opening,material:cfg.material,bounces:cfg.bounces,reflection:cfg.reflection,tail,scale,box,innerR,outerR,shift,twist,hue:hue*rad,ink,foil,fov:Math.tan(fov*rad/2),depth,basis:basis().flat(),origin:eye.map(x=>x-4*Math.round(x/4)),res:[canvas.width,canvas.height]};
+ return {...visitors(time),...lightUniforms(tape,time),tile:[0,0],opening:cfg.opening,material:cfg.material,bounces:cfg.bounces,reflection:cfg.reflection,tail,scale,box,innerR,outerR,shift,twist,hue:hue*rad,ink,foil,fov:Math.tan(fov*rad/2),depth,basis:basis().flat(),origin:eye.map(x=>x-4*Math.round(x/4)),res:[canvas.width,canvas.height]};
 }
 function render(params=uniforms(),width=canvas.width,height=canvas.height){
  if(!gl)return;
@@ -960,9 +1061,11 @@ function render(params=uniforms(),width=canvas.width,height=canvas.height){
  }
  gl.viewport(0,0,width,height);
  for(const [k,v] of Object.entries(params)){
-  const l=loc[k]??=gl.getUniformLocation(program,k+(['basis','origin','code'].includes(k)?'[0]':''));
+  const l=loc[k]??=gl.getUniformLocation(program,k+(['basis','origin','code','guests'].includes(k)?'[0]':''));
   if(k==='code')gl.uniform1uiv(l,v);
-  else if(['depth','material','bounces','pattern','units'].includes(k))gl.uniform1i(l,v);
+  else if(k==='guests')gl.uniform4fv(l,v);
+  else if(k==='upAxis')gl.uniform3fv(l,v);
+  else if(['countGhost','apparition','depth','material','bounces','pattern','units'].includes(k))gl.uniform1i(l,v);
   else if(k==='res'||k==='tile')gl.uniform2fv(l,v);
   else if(k==='origin')gl.uniform1fv(l,v);
   else if(k==='basis')gl.uniform3fv(l,v);
@@ -1039,7 +1142,7 @@ function frame(now){
   const frameIndex=Math.floor(max(0,now-playEpoch)*tape.fps/1000);
   if(cursor!==wrap(frameIndex,countFrames()))setFrame(frameIndex,false);
  }
- const dt=min(.09,presented*.001),moving=playing||(!paused&&(cfg.rate||auto||drifting||(cfg.pattern>0&&cfg.pattern<4)))||drag||held.size||keys.size||looking;
+ const dt=min(.09,presented*.001),moving=playing||(!paused&&(cfg.rate||auto||drifting||cfg.apparition||(cfg.pattern>0&&cfg.pattern<4)))||drag||held.size||keys.size||looking;
  if(!paused&&!playing){
   if(drifting)drift(dt);
   phase+=dt*cfg.rate*rad;
@@ -1130,7 +1233,7 @@ function exportScene(kind){
  }
  if(kind==='agent'){
   const block=(kind,body)=>'\n\n'+String.fromCharCode(96).repeat(3)+kind+'\n'+body+'\n'+String.fromCharCode(96).repeat(3)+'\n\n';
-  download(file+'.md','# XHG111Delta scene\n\nRender the captured frame in WebGL 2. Use a fullscreen triangle with drawArrays(TRIANGLES, 0, 3), no attributes, no alpha blending. Keep the captured aspect ratio. The eye is an N-dimensional position. Transform only ray displacements with the N×3 basis. Never rotate the eye around a world origin. The scene has no tunnel mask. Mode 3 folds the even-parity lattice into recursive octahedral branches. Preserve unwrapped camera positions for interpolation. Mode 0 uses Mandelbox and kaleidoscopic folds. Modes 1 and 2 remove Menger cells with planar or beveled boundaries. Use fragment(cfg.n,cfg.mode). Secondary rays reflect back into the same field. Distance is estimated across the orbit.\n\n## Importable scene'+block('json',j)+'Yaw, pitch, phase and twist are radians. Rotation rate is degrees per second. Hue and vertical field of view in settings are degrees. For animation sample scene.timeline at i / frameCount for i from 0 to frameCount minus one. Apply loopRoll = 2 * Math.PI * scene.timeline.turns * i / frameCount. Do not append frame zero. Discrete modes are stepped, quality is preview-only. Use the standalone HTML for complete playback and export code. For a still use the JS functions below with cfg = scene.settings, eye = scene.camera.origin and the three camera angles. Bind res to the drawing buffer size. The basis is a flat list of vec3 rows. Use uniform3fv, uniform1fv for origin uniform1uiv for code, and uniform1i for depth, pattern, units, material and bounces. Set tape = scene.timeline and pass time = i / frameCount to uniforms for frame-locked lighting. Pass tile = [0,0] unless rendering tiles.\n\n## Captured uniforms'+block('json',JSON.stringify(snapshot.params,null,2))+'## Vertex'+block('glsl',vertex)+'## Fragment'+block('glsl',fragment(cfg.n,cfg.mode))+'## Camera basis and shader generator'+block('js','const {cos,sin,PI,abs,min,max}=Math,rad=PI/180,stepped=[\'pattern\',\'n\',\'mode\',\'material\',\'quality\',\'cruise\'];\n'+'const countFrames='+countFrames.toString()+';const wrap='+wrap.toString()+';\n'+[interval,channel,sample,basis,encodeSignal,lightUniforms].map(f=>f.toString()).join('\n')+'\n'+uniforms.toString()+'\n'+fragment.toString()),'text/markdown')
+  download(file+'.md','# XHG111Delta scene\n\nRender the captured frame in WebGL 2. Use a fullscreen triangle with drawArrays(TRIANGLES, 0, 3), no attributes, no alpha blending. Keep the captured aspect ratio. The eye is an N-dimensional position. Transform only ray displacements with the N×3 basis. Never rotate the eye around a world origin. The scene has no tunnel mask. Mode 3 folds the even-parity lattice into recursive octahedral branches. Preserve unwrapped camera positions for interpolation. Mode 0 uses Mandelbox and kaleidoscopic folds. Modes 1 and 2 remove Menger cells with planar or beveled boundaries. Use fragment(cfg.n,cfg.mode). Secondary rays reflect back into the same field. Distance is estimated across the orbit.\n\n## Importable scene'+block('json',j)+'Yaw, pitch, phase and twist are radians. Rotation rate is degrees per second. Hue and vertical field of view in settings are degrees. For animation sample scene.timeline at i / frameCount for i from 0 to frameCount minus one. Apply loopRoll = 2 * Math.PI * scene.timeline.turns * i / frameCount. Do not append frame zero. Discrete modes are stepped, quality is preview-only. Use the standalone HTML for complete playback and export code. For a still use the JS functions below with cfg = scene.settings, eye = scene.camera.origin and the three camera angles. Bind res to the drawing buffer size. The basis is a flat list of vec3 rows. Use uniform4fv for guests, uniform3fv for basis and upAxis, uniform1i for apparition and countGhost, uniform1fv for origin uniform1uiv for code, and uniform1i for depth, pattern, units, material and bounces. Set tape = scene.timeline and pass time = i / frameCount to uniforms for frame-locked lighting. Pass tile = [0,0] unless rendering tiles.\n\n## Captured uniforms'+block('json',JSON.stringify(snapshot.params,null,2))+'## Vertex'+block('glsl',vertex)+'## Fragment'+block('glsl',fragment(cfg.n,cfg.mode))+'## Camera basis and shader generator'+block('js','const {cos,sin,PI,abs,min,max,hypot}=Math,rad=PI/180,stepped=[\'apparition\',\'pattern\',\'n\',\'mode\',\'material\',\'quality\',\'cruise\'];\n'+'const countFrames='+countFrames.toString()+';const wrap='+wrap.toString()+';\n'+[interval,channel,sample,basis,visitors,encodeSignal,lightUniforms].map(f=>f.toString()).join('\n')+'\n'+uniforms.toString()+'\n'+fragment.toString()),'text/markdown')
  }
 }
 function updateFraming(){
@@ -1178,6 +1281,7 @@ function setup(){
  }
  window.addEventListener('pointerup',()=>looking=false);window.addEventListener('pointercancel',()=>looking=false);
  $('blocks').addEventListener('pointerdown',()=>{if(playing)stopPreview()},true);
+ $('apparition').onchange=e=>{cfg.apparition=+e.target.value;sync()};
  $('pattern').onchange=e=>{cfg.pattern=+e.target.value;sync()};
  $('message').onchange=e=>{
   const v=e.target.value.toUpperCase().replace(/[^A-Z0-9 ]/g,'').trim().replace(/ +/g,' ');
