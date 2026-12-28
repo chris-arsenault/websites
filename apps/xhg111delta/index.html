@@ -1153,10 +1153,11 @@ function rebase(point,rows,g){
  }
  eye=point;world.size*=g;
  world.frame=flipped(flipped(world.frame).map(c=>apply(rows,c)));
+ if(head)head={gaze:apply(rows,head.gaze),view:apply(rows,head.view)};
  if(leg){
-  for(const k of ['to','dir','next'])if(leg[k])leg[k]=apply(rows,leg[k]);
-  leg.to=leg.to.map(x=>x*g);
-  for(const k of ['from','goal','length'])leg[k]*=g;
+  leg.path=leg.path.map(p=>apply(rows,p).map(x=>x*g));
+  if(leg.next)leg.next=apply(rows,leg.next);
+  for(const k of ['from','goal'])leg[k]*=g;
  }
 }
 function carry(point,rows,g,levels,near,left,bent=left.length&&cfg.mode===0){
@@ -1207,7 +1208,7 @@ function openPoint(){
  if(score<.0001)notify('No open view');
  return best;
 }
-function recenter(){cfg.roll=0;eye=openPoint();phase=.28;yaw=pitch=0;flightTime=0;leg=null;search=null;centers={};enter();sync()}
+function recenter(){cfg.roll=0;eye=openPoint();phase=.28;yaw=pitch=0;flightTime=0;leg=null;search=null;head=null;centers={};enter();sync()}
 function enter(){world=newWorld();for(let i=0;i<40;i++)settle(.3)}
 function preset(i){sound.restore();cfg={...defaults,...presets[i]};recenter();baseScene=state()}
 const sceneFormat='xhg111delta/10';
@@ -1235,7 +1236,7 @@ function restore(data){
  drifting=data.drifting;centers={};flightTime=0;liveLight=data.liveLight;tape=structuredClone(seq);cursor=data.cursor;$('size').value=data.size;playing=false;track='all';
  loopRoll=hasKeys()?2*PI*tape.turns*cursor/countFrames():0;
  drawTimeline();
- world=structuredClone(data.world);leg=null;search=null;
+ world=structuredClone(data.world);leg=null;search=null;head=null;
  eye=c.origin.slice();yaw=c.yaw;pitch=c.pitch;phase=c.phase;paused=true;auto=data.cruise===true;sync()
 }
 // Camera axes in N dimensions, carried through the folds left behind.
@@ -1388,38 +1389,52 @@ function togglePanel(name){
 let leg=null,search=null;
 const norm=v=>{const l=hypot(...v)||1;return v.map(x=>x/l)};
 const along=(p,v,t)=>p.map((x,i)=>x+v[i]*t);
-// Tightest point of a straight passage, relative to the visitor's size there.
-// Sphere tracing visits all of it, so nothing thin is stepped over.
-function passage(q,room,ratio){
- const length=hypot(...q);
+// A passage is a quadratic curve [start, control, end], relative to the eye. It
+// leaves in the direction of travel, so one passage flows into the next.
+const bend=(p,u)=>p[0].map((x,i)=>(1-u)*(1-u)*x+2*u*(1-u)*p[1][i]+u*u*p[2][i]);
+const slope=(p,u)=>p[0].map((x,i)=>2*(1-u)*(p[1][i]-x)+2*u*(p[2][i]-p[1][i]));
+function curve(q,tangent){
+ const zero=q.map(()=>0);
+ return [zero,tangent?tangent.map(x=>x*.42*hypot(...q)):q.map(x=>x/2),q];
+}
+// Tightest point of a passage, relative to the visitor's size there. Sphere
+// tracing visits all of it, so nothing thin is stepped over.
+function passage(p,room,ratio){
+ const fastest=max(hypot(...slope(p,0)),hypot(...slope(p,1)));
  let t=0,margin=1;
- for(let i=0;i<60&&t<1;i++){
-  const c=clearance(along(eye,q,t)),fit=c/(room*ratio**t);
+ for(let i=0;i<70&&t<1;i++){
+  const c=clearance(along(eye,bend(p,t),1)),fit=c/(room*ratio**t);
   if(fit<.06)return 0;
-  margin=min(margin,fit);t+=.8*c/length;
+  margin=min(margin,fit);t+=.8*c/fastest;
  }
  return t<1?0:margin;
 }
-// Share of directions that meet structure before the horizon.
+// Share of the visible space around a chamber that holds structure. Only the
+// three dimensions in view count, and near walls are looked through as drawn.
 function enclosure(point,c){
+ const m=basis(),size=c/elbow(),far=7*cfg.sight*size,near=cfg.clearing*size;
  let hit=0;
  for(let k=0;k<16;k++){
-  const v=norm(point.map(()=>Math.random()+Math.random()+Math.random()-1.5));
-  let t=c;
-  for(let i=0;i<14&&t<7*c;i++){const d=clearance(along(point,v,t));if(d<.12*c){hit++;break}t+=d}
+  const w=[0,1,2].map(()=>Math.random()+Math.random()+Math.random()-1.5),v=norm(m.map(row=>row[0]*w[0]+row[1]*w[1]+row[2]*w[2]));
+  let t=max(c,near),inside=true;
+  for(let i=0;i<24&&t<far;i++){
+   const d=clearance(along(point,v,t)),solid=d<.02*size;
+   if(solid&&!inside){hit++;break}
+   inside=solid;t+=max(Math.abs(d),.04*size);
+  }
  }
- return .001+(hit/16)**4;
+ return hit/16;
 }
 function explore(tries){
- const room=clearance(eye),ahead=leg?.dir;
+ const room=clearance(eye),ahead=leg&&norm(slope(leg.path,1));
  // Near the limit of precision, look for a way back out to a larger chamber.
- const out=world.size<1e-4,widest=out?3:search?.count>300?1.6:.62;
+ const out=world.size<3e-4,widest=out?3:search?.count>300?1.6:.62;
  search??={best:null,score:0,count:0};
  for(let k=0;k<tries;k++){
   search.count++;
   // A normal direction in N dimensions, biased to where we are heading.
   let v=norm(eye.map(()=>Math.sqrt(-2*Math.log(1-Math.random()))*cos(2*PI*Math.random())));
-  if(ahead)v=norm(along(v,ahead,.45));
+  if(ahead)v=norm(along(v,ahead,search.count<360?1.3:.45));
   // With no chamber close by, look further, then settle for any open passage.
   const wide=min(3,search.count/300),open=search.count>600;
   let q=v.map(x=>x*room*(open?.6+1.5*Math.random():1+(1.9+wide)*Math.random())),c=clearance(along(eye,q,1)),step=c*.7;
@@ -1432,27 +1447,32 @@ function explore(tries){
   }
   const ratio=c/room,length=hypot(...q);
   if(ratio>widest||ratio<.06||length<.5*room||(open&&ratio<.25))continue;
-  const margin=passage(q,room,ratio);
+  // Keep turns gentle unless there is no other way on.
+  if(ahead&&search.count<360&&q.reduce((a,x,i)=>a+x*ahead[i],0)<.72*length)continue;
+  const margin=passage(curve(q,ahead),room,ratio);
   if(margin<(search.count>300?.08:.2))continue;
   const crease=min(1,max(0,descend(along(eye,q,1),c/elbow(),true)/(.6*c)));
   if(world.size<1e-3&&crease<.4&&search.count<300)continue;
   const fit=Math.log(ratio/(out?2:.33))/.7,bend=ahead?q.reduce((a,x,i)=>a+x*ahead[i],0)/length:1;
   let score=min(1,margin*1.8)*(.02+.98*crease)*Math.exp(-fit*fit)*(1.2+bend);
   // Structure should surround the chamber, not just touch it.
-  if(score>search.score)score*=enclosure(along(eye,q,1),c);
-  if(score>search.score)search={...search,score,best:{q:along(eye,q,1),c}};
+  if(score<=search.score)continue;
+  const filled=enclosure(along(eye,q,1),c);score*=.001+filled**4;
+  if(score>search.score)search={...search,score,best:{q:along(eye,q,1),c,filled}};
  }
 }
+// Out where little is in sight, keep looking for a way back to structure.
+const found=count=>!!search?.best&&search.count>=(search.best.filled>.45?count:720);
 function depart(){
  const {q,c}=search.best,to=q.map((x,i)=>x-eye[i]);
- leg={to,dir:norm(to),from:world.size,goal:c/elbow(),length:hypot(...to),pace:leg?.pace||0};search=null;
+ leg={path:curve(to,leg&&norm(slope(leg.path,1))),u:0,from:world.size,goal:c/elbow(),pace:leg?.pace||0};search=null;
 }
 // Turn the whole N-dimensional view, so the path always lies ahead.
-function face(dir,angle){
+function face(dir){
  const m=basis(),f=norm(m.map(row=>row[2])),dot=min(1,max(-1,f.reduce((a,x,i)=>a+x*dir[i],0)));
  const side=along(dir,f,-dot),l=hypot(...side);
  if(l<1e-5)return;
- const u=side.map(x=>x/l),a=min(Math.acos(dot),angle(Math.acos(dot))),c=cos(a)-1,s=sin(a);
+ const u=side.map(x=>x/l),a=Math.acos(dot),c=cos(a)-1,s=sin(a);
  const rows=world.frame,F=rows[0].map((_,j)=>rows.reduce((q,row,i)=>q+f[i]*row[j],0)),U=rows[0].map((_,j)=>rows.reduce((q,row,i)=>q+u[i]*row[j],0));
  world.frame=rows.map((row,i)=>row.map((x,j)=>x+f[i]*(c*F[j]-s*U[j])+u[i]*(s*F[j]+c*U[j])));
  // Keep rounding from skewing the view.
@@ -1462,33 +1482,46 @@ function face(dir,angle){
   world.frame[i]=norm(row)
  }
 }
+const toward=(v,to,ease)=>norm(v.map((x,i)=>x+(to[i]-x)*ease));
+const easing=(dt,seconds)=>1-Math.exp(-dt/seconds);
+// The view follows the path like a slow head, through two stages of easing, so a
+// turn never starts or stops abruptly. It may trail the path.
+let head=null;
+function follow(want,dt){
+ if(!head){const f=norm(basis().map(row=>row[2]));head={gaze:f,view:f}}
+ if(want)head.gaze=toward(head.gaze,want,easing(dt,2.4));
+ const lag=Math.acos(min(1,head.view.reduce((q,x,i)=>q+x*head.gaze[i],0)));
+ head.view=toward(head.view,head.gaze,min(easing(dt,1.8),lag>1e-6?.2*dt/lag:0));
+ face(head.view);
+}
 function dive(dt){
  if(!(clearance(eye)>0)||(!search?.best&&search?.count>6000)){recenter();return}
  // A hand-off through an inversion can bend a passage. Look again from here.
  if(leg&&clearance(eye)<.1*elbow()*world.size){leg=null;search=null}
- if(search||!leg||hypot(...leg.to)<.6*leg.length)seek();
- let ahead=0;
+ if(!leg||leg.u>.2)seek();
+ const ready=found(120);
  if(leg){
-  const left=hypot(...leg.to);
-  // Ease through each chamber while the view turns to the next passage.
-  const swing=.22+.78*min(1,3.2*left/leg.length,.25+3.2*(1-left/leg.length));
-  leg.pace+=(swing-leg.pace)*(1-Math.exp(-dt*3));
-  const step=min(dt*cfg.speed*2.4*leg.pace*world.size,left);
-  eye=along(eye,leg.dir,step);leg.to=along(leg.to,leg.dir,-step);
+  // Hold a steady pace, and slow only while the way on is still unknown.
+  leg.pace+=((ready||leg.u<.5?1:max(.08,1.7*(1-leg.u)))-leg.pace)*easing(dt,.8);
+  const u=min(1,leg.u+dt*cfg.speed*1.05*leg.pace*world.size/hypot(...slope(leg.path,leg.u)));
+  const move=bend(leg.path,u),step=hypot(...move);
+  eye=along(eye,move,1);leg.path=leg.path.map(p=>along(p,move,-1));leg.u=u;
   world.ghost=along(world.ghost,lens(3).map(row=>row[2]),step/world.size);
-  const t=min(1,max(0,1-(left-step)/leg.length)),plan=leg.from*(leg.goal/leg.from)**(t*t*(3-2*t));
-  world.size*=Math.exp((1-Math.exp(-dt*3))*Math.log(plan/world.size));
-  // Look into the next passage before entering it.
-  face(leg.next&&t>.7?leg.next:leg.dir,a=>a*(1-Math.exp(-dt*1.3)));
-  if(left-step<1e-3*leg.length&&search?.best&&search.count>=180)depart();
- }else if(search?.best&&search.count>=60)depart();
+  world.size*=Math.exp(easing(dt,1.2)*Math.log(leg.from*(leg.goal/leg.from)**u/world.size));
+  const on=norm(slope(leg.path,min(1,u+.3)));
+  follow(leg.next&&u>.4?toward(on,leg.next,(u-.4)/.6):on,dt);
+  if(u===1&&ready)depart();
+ }else{
+  settle(easing(dt,.6));follow(null,dt);
+  if(found(60))depart();
+ }
  if(!ascend())descend();
 }
 // Choose the next chamber from the end of the current passage.
 function seek(){
  const here=eye;
- if(leg)eye=along(eye,leg.to,1);
- if(!(search?.best&&search.count>=240))explore(leg?6:30);
+ if(leg)eye=along(eye,leg.path[2],1);
+ if(!found(240))explore(leg?6:30);
  if(leg&&search.best)leg.next=norm(search.best.q.map((x,i)=>x-eye[i]));
  eye=here;
 }
@@ -1508,7 +1541,7 @@ function travel(dir,dt){
 }
 function move(dt){
  if(auto&&!paused&&!hasKeys()){flightTime+=dt;dive(dt);dirty=true;return}
- leg=null;search=null;
+ leg=null;search=null;head=null;
  const down=k=>Number(keys.has(k)||[...held.values()].includes(k));
  if(keys.size)look(dt*(down('arrowright')-down('arrowleft')),dt*(down('arrowup')-down('arrowdown')));
  const a=down('d')-down('a'),b=down('e')-down('q'),f=down('s')?-1:max(down('w'),+(!paused&&auto));
