@@ -189,7 +189,8 @@ uniform float tail,scale,box,innerR,outerR,shift,twist,hue,ink,fov,foil;
 uniform int depth,pattern,units,apparition,countGhost;
 uniform float opacityGhost,ghostSize,ghostTime;
 uniform vec4 guests[32];
-uniform vec3 upAxis;
+uniform vec3 upAxis,eastAxis;
+uniform float mirrorShare,refraction;
 uniform highp uint code[16];
 uniform float spill,reach,ledHue,ledOffset,cycle,strength,density,bloom,widthLED,ambient;
 vec3 wire;
@@ -370,11 +371,15 @@ float vapor(vec3 p,vec3 d,float endT,vec3 center,vec3 radii){
   float portion=smoothstep(-.82,.82,(endT-t)*k)-smoothstep(-.82,.82,-t*k);
   return portion*(1.-smoothstep(.58,1.37,r2));
 }
-void intrude(vec3 start,vec3 ray,float limit,inout vec3 rgb,inout float weight){
+void intrude(vec3 start,vec3 ray,float limit,int bounce,vec3 primary,float travel,mat3 unfold,
+             inout vec3 rgb,inout float weight,out vec3 deflect,out float pivot){
+  float best=0.;
+  deflect=vec3(0.);pivot=0.;
   for(int i=0;i<32;i++){
     if(i>=countGhost)break;
     vec3 center=guests[i].xyz;
     float id=guests[i].w;
+    if(bounce==0&&fract(id*113.17+.63)<mirrorShare)continue;
     float size=ghostSize*(.14+.06*fract(id*57.));
     vec3 r=center-start;
     float nearT=clamp(dot(r,ray),0.,limit);
@@ -411,44 +416,86 @@ void intrude(vec3 start,vec3 ray,float limit,inout vec3 rgb,inout float weight){
       }
       mask*=smoothstep(-.61,-.08,q.y)*(.91+.09*bands);
       if(stat)mask*=.16+1.06*grain;
-    }else{
-      // Paired, tapered eyelids with a dark iris and pinpoint catchlight.
-      float t=p.z/max(.001,-d.z);
-      vec2 e=p.xy+t*d.xy;
-      e.x=abs(e.x)-.166;
-      e.y-=.16*e.x;
-      float lid=.054*(.06+.94*smoothstep(.0,.07,abs(fract(ghostTime*2.+id)-.5)));
-      float shape=e.x*e.x/.015129+abs(e.y)/lid;
-      float pupil=length(e);
-      float clip=smoothstep(0.,.06,t)*smoothstep(0.,.06,endT-t);
-      eyes=clip*((1.-smoothstep(.68,1.15,shape))*(.21+.66*smoothstep(.032,.046,pupil))+
-        .86*(1.-smoothstep(.003,.014,length(e-vec2(.013,.008))))*step(.025,lid));
-      mask=clip*.8*exp(-dot(e*vec2(6.,10.),e*vec2(6.,10.)));
+      // A soft change in ray direction, strongest around the outline.
+      float edge=mask*(1.-.76*mask);
+      vec2 warp=vec2(sin(17.*q.y+angle)+.42*bands,cos(12.*q.x-angle)*.6);
+      warp+=vec2(q.x*3.,q.y*.6);
+      if(stat)warp.x+=1.7*(grain-.5);
+      float bend=edge*fade*opacityGhost*refraction;
+      if(bend>best){
+        best=bend;
+        pivot=clamp(dot(r,ray)-size*.045,0.,limit);
+        deflect=transpose(local)*vec3(warp*bend*.42,0.);
+      }
     }
-    float alpha=clamp(opacityGhost*fade*mask,0.,.93);
-    vec3 smoke=stat?vec3(.35,.39,.48):vec3(.022,.015,.052);
-    rgb+=weight*(alpha*smoke+opacityGhost*fade*eyes*vec3(.65,.88,1.));
+    // Both the lone watchers and the faces watch the actual camera.
+    bool lone=kind==2;
+    float span=lone?1.:.257;
+    vec3 facePos=vec3(lone?0.:.028*sin(angle),(lone?0.:.326)-.025*sin(angle*2.),lone?0.:.088);
+    vec3 eyeVec=center-start+transpose(local)*facePos*size;
+    // Unfold the mirror path before testing gaze against the optical axis.
+    vec3 image=primary*travel+unfold*eyeVec;
+    float attention=1.-smoothstep(.963,.995,dot(normalize(image),vec3(0,0,1)));
+    float t=(p.z-facePos.z)/max(.001,-d.z);
+    float clip=smoothstep(0.,.025,t)*smoothstep(0.,.025,endT-t)*smoothstep(.05,.25,-d.z);
+    float socket=0.;
+    if(clip*attention>0.){
+      vec2 e=(local*(-r)/size+t*d-facePos).xy/span;
+      float side=sign(e.x);
+      e.x-=side*.166;
+      e.y-=.13*side*e.x;
+      float lid=.061*(.04+.96*smoothstep(.0,.045,abs(fract(ghostTime*2.+id+.13)-.5)));
+      float shape=e.x*e.x/.016+abs(e.y)/lid;
+      vec2 gaze=vec2(dot(f,eastAxis),dot(f,upAxis))*vec2(.052,.021);
+      gaze.x-=side*.012*size/length(center);
+      vec2 iris=e-gaze;
+      float radius=length(iris);
+      float aperture=1.-smoothstep(.63,1.2,shape);
+      float ring=1.-smoothstep(.003,.012,abs(radius-.035));
+      float glint=1.-smoothstep(.002,.014,length(iris-vec2(.012,.011)));
+      eyes=clip*attention*aperture*(.9*smoothstep(.022,.046,radius)+.88*ring+2.2*glint);
+      socket=clip*attention*exp(-dot(e*vec2(6.,10.),e*vec2(6.,10.)));
+    }
+    float energy=opacityGhost*fade;
+    float alpha=clamp(energy*(.14*mask+1.5*socket),0.,.90);
+    rgb+=weight*energy*(vec3(.66,.91,1.)*eyes*(lone?1.95:3.6)+.012*mask);
     weight*=1.-alpha;
   }
 }
 vec3 trace(vec3 ray){
-  vec3 rgb=vec3(0),start=vec3(0);
+  vec3 rgb=vec3(0),start=vec3(0),primary=ray;
+  mat3 unfold=mat3(1.);
   float weight=1.,travel=0.,bias=.003;
   for(int bounce=0;bounce<=3;bounce++){
     float t=bias,eps=.00001;
     int steps=0;
     vec3 x;
     bool hit=false;
-    for(int i=0;i<156;i++){
-      x=start+t*ray;
-      float d=abs(field(x));
-      eps=max(.000004,(travel+t)*fov*.32/res.y);
-      steps=i;
-      if(d<eps){hit=true;break;}
-      t+=d*${mode?'0.97':'0.8'};
-      if(t>22. || (bounce>0 && i>=95))break;
+    // First find the unobstructed hit. Only rays inside a figure need
+    // another march, starting at the refraction point on that segment.
+    for(int pass=0;pass<2;pass++){
+      hit=false;
+      for(int i=0;i<156;i++){
+        x=start+t*ray;
+        float d=abs(field(x));
+        eps=max(.000004,(travel+t)*fov*.32/res.y);
+        if(pass==0)steps=i;
+        if(d<eps){hit=true;break;}
+        t+=d*${mode?'0.97':'0.8'};
+        if(t>22. || (bounce>0 && i>=95))break;
+      }
+      if(pass==1||apparition==0||countGhost==0||opacityGhost<=0.)break;
+      vec3 offset;float pivot;
+      intrude(start,ray,hit?t:22.,bounce,primary,travel,unfold,rgb,weight,offset,pivot);
+      if(dot(offset,offset)<1.e-11)break;
+      start+=pivot*ray;
+      travel+=pivot;
+      float trans=exp(-.082*pivot);
+      rgb+=weight*(1.-trans)*sky(ray);
+      weight*=trans;
+      ray=normalize(ray+offset);
+      t=0.;
     }
-    if(countGhost>0&&opacityGhost>0.)intrude(start,ray,hit?t:22.,rgb,weight);
     if(!hit){rgb+=weight*sky(ray);break;}
     vec3 o=orbit,local=wire;
     vec2 k=vec2(1,-1)*eps*.85;
@@ -499,6 +546,7 @@ vec3 trace(vec3 ray){
     travel+=t;
     bias=eps*3.;
     start=x+N*bias;
+    unfold=unfold*(mat3(1.)-2.*outerProduct(N,N));
     ray=reflect(ray,N);
   }
   return rgb;
@@ -876,7 +924,7 @@ lens:'M2 6h6l2-3h4l2 3h6v14H2Z M16 13a4 4 0 1 0-8 0 4 4 0 1 0 8 0',
 reset:'M4 4v6h6M4 10a8 8 0 1 1 1 7',move:'M4 16l8-9 8 9'};
 function icon(name){return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[name]+'"/></svg>'}
 const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false});
-const defaults={apparition:4,opacityGhost:.28,frequencyGhost:.54,ghostSize:1,pattern:1,spill:1,reach:1,strength:1.15,ambient:.66,density:3.2,bloom:1,widthLED:1,ledHue:150,ledOffset:0,roll:0,mode:1,quality:0,opening:.67,material:1,reflection:.34,bounces:1,n:4,tail:.42,depth:7,scale:3.25,box:1.1,innerR:.4,outerR:.9,shift:1.08,twist:.12,
+const defaults={apparition:4,mirrorShare:.32,refraction:1,opacityGhost:.28,frequencyGhost:.54,ghostSize:1,pattern:1,spill:1,reach:1,strength:1.15,ambient:.66,density:3.2,bloom:1,widthLED:1,ledHue:150,ledOffset:0,roll:0,mode:1,quality:0,opening:.67,material:1,reflection:.34,bounces:1,n:4,tail:.42,depth:7,scale:3.25,box:1.1,innerR:.4,outerR:.9,shift:1.08,twist:.12,
  rate:12,tilt:.6,speed:.18,hue:215,ink:1,foil:1,fov:87};
 const presets=[{depth:3,hue:15}, {mode:2,depth:3,material:2,hue:245,opening:.74,tilt:.84,rate:8}, {mode:0}, {mode:0,scale:3.8,box:1,shift:1.13,twist:-.15,hue:35,tilt:.92,foil:1.35},
  {mode:0,n:5,scale:3.5,shift:1.26,box:.98,twist:.28,hue:184,foil:.42,rate:-9},
@@ -886,7 +934,7 @@ const presets=[{depth:3,hue:15}, {mode:2,depth:3,material:2,hue:245,opening:.74,
  {mode:3,n:4,depth:5,twist:.31,opening:.62,rate:7,tilt:.77,speed:.24,material:1,reflection:.28,
   fov:86,ambient:.39,strength:1.5,density:2.15,ledHue:202,hue:244}];
 const groups={
-spirits:{opacityGhost:['Opacity',0,1,.01],frequencyGhost:['Density',0,1,.01],ghostSize:['Size',.45,1.6,.01,'×']},
+spirits:{opacityGhost:['Presence',0,1,.01],refraction:['Distortion',0,2,.01],mirrorShare:['Mirror only',0,1,.01],frequencyGhost:['Density',0,1,.01],ghostSize:['Size',.45,1.6,.01,'×']},
 lights:{strength:['Emission',0,3,.05],spill:['Light spill',0,2.5,.05],reach:['Spill distance',.2,2.5,.05],ambient:['Surface brightness',.025,1,.025],density:['Strip density',1,9,.1],widthLED:['Strip width',.3,2.5,.05],bloom:['Glow radius',.2,2.5,.05],ledHue:['Light hue',0,360,1,'°'],ledOffset:['Signal phase',0,1,.01]},
 rays:{reflection:['Reflectivity',0,1,.01],bounces:['Ray bounces',1,3,1]},
 geometry:{opening:['Opening',.4,1.06,.01],depth:['Iterations',2,12,1],scale:['Scale',1.8,5,.01],box:['Box limit',.6,1.5,.01],innerR:['Inner radius',.1,.8,.01],outerR:['Inversion radius',.81,1.65,.01],shift:['Offset',.45,1.85,.01],twist:['Fold twist',-.8,.8,.01,' rad'],tail:['Axes 5–8 scale',.1,1,.01,'×']},
@@ -958,7 +1006,7 @@ function openPoint(){
 }
 function recenter(){cfg.roll=0;eye=openPoint();phase=.28;yaw=pitch=0;flightTime=0;centers={};sync()}
 function preset(i){cfg={...defaults,...presets[i]};recenter();baseScene=state()}
-const sceneFormat='xhg111delta/7';
+const sceneFormat='xhg111delta/8';
 function state(){return {format:sceneFormat,drifting,liveLight,timeline:structuredClone(tape),cursor,size:+$('size').value,settings:{...cfg},camera:{origin:eye.slice(),yaw,pitch,phase},cruise:auto}}
 function restore(data){
  if(data?.format!==sceneFormat)throw Error('Unsupported scene format. Expected '+sceneFormat+'.');
@@ -1040,7 +1088,7 @@ function visitors(time){
  }
  nearby.sort((a,b)=>a.dist-b.dist);
  const guests=nearby.slice(0,32).flatMap(o=>o.data);
- return {apparition,opacityGhost,ghostSize,ghostTime:wrap(time+tape.ghostStart),upAxis,countGhost:guests.length/4,guests:guests.length?guests:[0,0,0,0]}
+ return {apparition,opacityGhost,ghostSize,eastAxis:axes[0],refraction:cfg.refraction,mirrorShare:cfg.mirrorShare,ghostTime:wrap(time+tape.ghostStart),upAxis,countGhost:guests.length/4,guests:guests.length?guests:[0,0,0,0]}
 }
 function uniforms(time=liveLight){
  const {tail,scale,box,innerR,outerR,shift,twist,hue,ink,foil,fov,depth}=cfg;
@@ -1064,7 +1112,7 @@ function render(params=uniforms(),width=canvas.width,height=canvas.height){
   const l=loc[k]??=gl.getUniformLocation(program,k+(['basis','origin','code','guests'].includes(k)?'[0]':''));
   if(k==='code')gl.uniform1uiv(l,v);
   else if(k==='guests')gl.uniform4fv(l,v);
-  else if(k==='upAxis')gl.uniform3fv(l,v);
+  else if(k==='upAxis'||k==='eastAxis')gl.uniform3fv(l,v);
   else if(['countGhost','apparition','depth','material','bounces','pattern','units'].includes(k))gl.uniform1i(l,v);
   else if(k==='res'||k==='tile')gl.uniform2fv(l,v);
   else if(k==='origin')gl.uniform1fv(l,v);
@@ -1233,7 +1281,7 @@ function exportScene(kind){
  }
  if(kind==='agent'){
   const block=(kind,body)=>'\n\n'+String.fromCharCode(96).repeat(3)+kind+'\n'+body+'\n'+String.fromCharCode(96).repeat(3)+'\n\n';
-  download(file+'.md','# XHG111Delta scene\n\nRender the captured frame in WebGL 2. Use a fullscreen triangle with drawArrays(TRIANGLES, 0, 3), no attributes, no alpha blending. Keep the captured aspect ratio. The eye is an N-dimensional position. Transform only ray displacements with the N×3 basis. Never rotate the eye around a world origin. The scene has no tunnel mask. Mode 3 folds the even-parity lattice into recursive octahedral branches. Preserve unwrapped camera positions for interpolation. Mode 0 uses Mandelbox and kaleidoscopic folds. Modes 1 and 2 remove Menger cells with planar or beveled boundaries. Use fragment(cfg.n,cfg.mode). Secondary rays reflect back into the same field. Distance is estimated across the orbit.\n\n## Importable scene'+block('json',j)+'Yaw, pitch, phase and twist are radians. Rotation rate is degrees per second. Hue and vertical field of view in settings are degrees. For animation sample scene.timeline at i / frameCount for i from 0 to frameCount minus one. Apply loopRoll = 2 * Math.PI * scene.timeline.turns * i / frameCount. Do not append frame zero. Discrete modes are stepped, quality is preview-only. Use the standalone HTML for complete playback and export code. For a still use the JS functions below with cfg = scene.settings, eye = scene.camera.origin and the three camera angles. Bind res to the drawing buffer size. The basis is a flat list of vec3 rows. Use uniform4fv for guests, uniform3fv for basis and upAxis, uniform1i for apparition and countGhost, uniform1fv for origin uniform1uiv for code, and uniform1i for depth, pattern, units, material and bounces. Set tape = scene.timeline and pass time = i / frameCount to uniforms for frame-locked lighting. Pass tile = [0,0] unless rendering tiles.\n\n## Captured uniforms'+block('json',JSON.stringify(snapshot.params,null,2))+'## Vertex'+block('glsl',vertex)+'## Fragment'+block('glsl',fragment(cfg.n,cfg.mode))+'## Camera basis and shader generator'+block('js','const {cos,sin,PI,abs,min,max,hypot}=Math,rad=PI/180,stepped=[\'apparition\',\'pattern\',\'n\',\'mode\',\'material\',\'quality\',\'cruise\'];\n'+'const countFrames='+countFrames.toString()+';const wrap='+wrap.toString()+';\n'+[interval,channel,sample,basis,visitors,encodeSignal,lightUniforms].map(f=>f.toString()).join('\n')+'\n'+uniforms.toString()+'\n'+fragment.toString()),'text/markdown')
+  download(file+'.md','# XHG111Delta scene\n\nRender the captured frame in WebGL 2. Use a fullscreen triangle with drawArrays(TRIANGLES, 0, 3), no attributes, no alpha blending. Keep the captured aspect ratio. The eye is an N-dimensional position. Transform only ray displacements with the N×3 basis. Never rotate the eye around a world origin. The scene has no tunnel mask. Mode 3 folds the even-parity lattice into recursive octahedral branches. Preserve unwrapped camera positions for interpolation. Mode 0 uses Mandelbox and kaleidoscopic folds. Modes 1 and 2 remove Menger cells with planar or beveled boundaries. Use fragment(cfg.n,cfg.mode). Secondary rays reflect back into the same field. Distance is estimated across the orbit.\n\n## Importable scene'+block('json',j)+'Yaw, pitch, phase and twist are radians. Rotation rate is degrees per second. Hue and vertical field of view in settings are degrees. For animation sample scene.timeline at i / frameCount for i from 0 to frameCount minus one. Apply loopRoll = 2 * Math.PI * scene.timeline.turns * i / frameCount. Do not append frame zero. Discrete modes are stepped, quality is preview-only. Use the standalone HTML for complete playback and export code. For a still use the JS functions below with cfg = scene.settings, eye = scene.camera.origin and the three camera angles. Bind res to the drawing buffer size. The basis is a flat list of vec3 rows. Use uniform4fv for guests, uniform3fv for basis, eastAxis and upAxis, uniform1i for apparition and countGhost, uniform1fv for origin uniform1uiv for code, and uniform1i for depth, pattern, units, material and bounces. Set tape = scene.timeline and pass time = i / frameCount to uniforms for frame-locked lighting. Pass tile = [0,0] unless rendering tiles.\n\n## Captured uniforms'+block('json',JSON.stringify(snapshot.params,null,2))+'## Vertex'+block('glsl',vertex)+'## Fragment'+block('glsl',fragment(cfg.n,cfg.mode))+'## Camera basis and shader generator'+block('js','const {cos,sin,PI,abs,min,max,hypot}=Math,rad=PI/180,stepped=[\'apparition\',\'pattern\',\'n\',\'mode\',\'material\',\'quality\',\'cruise\'];\n'+'const countFrames='+countFrames.toString()+';const wrap='+wrap.toString()+';\n'+[interval,channel,sample,basis,visitors,encodeSignal,lightUniforms].map(f=>f.toString()).join('\n')+'\n'+uniforms.toString()+'\n'+fragment.toString()),'text/markdown')
  }
 }
 function updateFraming(){
