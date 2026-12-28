@@ -82,6 +82,7 @@ export function connect(
   let text: string | undefined;
   let generation = 0;
   let active = false;
+  let woken = false;
 
   function status(running: boolean, error?: string | null) {
     active = running;
@@ -102,6 +103,19 @@ export function connect(
     synth.setMany(values);
   }
 
+  // Raise the bundled patch from silence to its written level.
+  function swell(current: Synth) {
+    if (ref.source !== original.source) return;
+    const start = performance.now();
+    const step = () => {
+      if (synth !== current) return;
+      const x = Math.min(1, (performance.now() - start) / 5000);
+      current.set("vca.Level", 0.48 * x * x);
+      if (x < 1) setTimeout(step, 40);
+    };
+    step();
+  }
+
   function dispose() {
     generation++;
     synth?.dispose();
@@ -112,6 +126,7 @@ export function connect(
 
   button.onclick = async () => {
     if (active) return synth?.stop();
+    woken = true;
     const id = generation;
     button.disabled = true;
     button.textContent = "Starting…";
@@ -129,6 +144,7 @@ export function connect(
         });
       }
       update();
+      swell(synth);
       await synth.play();
       if (id === generation) update();
     } catch (error) {
@@ -153,6 +169,12 @@ export function connect(
         document: (scene === ref && text) || (await resolveDocument(scene)),
         bindings: scene.bindings,
       };
+    },
+    /** The visitor's first touch starts the sound. Later touches do nothing here. */
+    wake() {
+      if (woken) return false;
+      button.click();
+      return true;
     },
     frame() {
       if (active) update();
