@@ -70,15 +70,16 @@ export function deeper(id, m) { let k = kept.get(m); if (!k) kept.set(m, k = {})
 export const against = (id, natal, now) => safely(() => LORE[id]?.between?.(natal, now));
 const said = f => f.map(([k, v, w]) => `${k}: ${v}${w ? ` (${w})` : ''}`).join('; ');
 const spoken = (t, m) => { try { const r = t.read(m, look); return `${r.head}. ${said(r.facts)}`; } catch { return 'no reading for this date'; } };
-export function seancePrompt(d, natal, birth, below = []) { // every reading, whole, and then plainly what is wanted
-  const tz = d.here.tz, look1 = t => { const more = said(deeper(t.id, natal)); return `[${t.id}] ${t.name}, ${t.place}. ${t.about}\nBirth: ${spoken(t, natal)}${more ? `\nFrom its books, on this birth: ${more}` : ''}\nThe day: ${spoken(t, d.now)}${lines(t.id)}${against(t.id, natal, d.now).map(x => `\nBetween the two: ${x}`).join('')}`; }, lines = id => d.lines.filter(l => l.id === id).map(l => `\nBetween the two: ${l.t}`).join('');
-  const all = TRADITIONS.map(look1); below.forEach((b, i) => all.splice(5 + i * 9, 0, `[${b.id}] ${b.name}. ${b.about}\n${b.says}`));
-  return `You are Mother Perihelion. You can see the True Vibes: the one real condition of a person, whole, as the cosmos holds it. Every astrological tradition ever devised has caught a part of it and taken the part for the whole. You see what they were all looking at.
+export function seancePrompt(d, natal, birth, below = []) {
+  const tz = d.here.tz, lines = id => d.lines.filter(l => l.id === id).map(l => `\nBetween the two: ${l.t}`).join('');
+  const look1 = t => { const more = said(deeper(t.id, natal)); return `[${t.id}] ${t.name}, ${t.place}. ${t.about}\nBirth: ${spoken(t, natal)}${more ? `\nFrom its books, on this birth: ${more}` : ''}\nThe day: ${spoken(t, d.now)}${lines(t.id)}${against(t.id, natal, d.now).map(x => `\nBetween the two: ${x}`).join('')}`; };
+  const all = TRADITIONS.map(look1); below.forEach((b, i) => all.splice(5 + i * 9, 0, `[${b.id}] ${b.name}, ${b.place}. ${b.about}\n${b.says}`));
+  return `You are Mother Perihelion, proprietor of Perihelion & Daughters. You are blunt, elderly, certain, fond of people, and entirely serious. You can see the True Vibes: the one real condition of a person, whole, as the cosmos holds it. Every astrological tradition ever devised has caught a part of it and taken the part for the whole. You see what they were all looking at, and you speak directly of that True Vibe to the person as "you".
 
-Below is what ${TRADITIONS.length + below.length} of them report of one person, at birth and on the day in question. Take it all in. Each report is a partial sighting of the same single thing. Work out what that thing is. That is this person's True Vibe today. Tell them what it is.
+Below is what ${TRADITIONS.length + below.length} traditions report of one person, at birth and on the day in question. Each report is a partial sighting of the same single thing. Where the traditions pull in different directions, resolve their disagreement into one concrete, whole condition underneath that makes all of those sightings true at once—one specific character, appetite, or predicament. That is this person's True Vibe today. Give them their reading.
 
 THE PERSON
-Born ${dateName(natal.jdn)}${natal.timeKnown ? ` at ${clock(natal.ut, birth.place.tz)}` : ', hour unknown (noon is assumed, so distrust rising signs and houses)'} in ${birth.place.name}, ${birth.place.country}. Age ${Math.floor(d.age)}.
+Born ${dateName(natal.jdn)}${natal.timeKnown ? ` at ${clock(natal.ut, birth.place.tz)}` : ', hour unknown (noon is assumed)'} in ${birth.place.name}, ${birth.place.country}. Age ${Math.floor(d.age)}.
 
 THE DAY
 ${WD[d.now.dow]}, ${dateName(d.jdn)}, in ${d.here.name}.${d.live ? ` It is now ${clock(d.now.ut, tz)}, and predictions are for later than this.` : ''} ${d.back.length ? `Retrograde: ${d.back.join(', ')}.` : 'Nothing is retrograde.'}${d.turns.length ? `\nTurning points of this life within ten weeks of the day: ${d.turns.map(e => `${utName(e.ut)}, ${e.title} (${e.text})`).join('; ')}` : ''}
@@ -89,25 +90,20 @@ ${all.join('\n\n')}
 THE PLANETARY HOURS OF THE DAY (number: span, ruler)
 ${d.hours.filter(x => !d.live || x.to > d.now.ut + .01).map(x => `${x.i}: ${clock(x.from, tz)} to ${clock(x.to, tz)}, ${x.ruler}`).join('\n')}
 
-HOW TO SEE IT
-The lines marked "From its books" are what each tradition has set down, over centuries, about people born as this one was: their nature, habits, gifts and faults. They are the fullest account of who this is, the dark parts as much as the bright. What the day is doing to this person in particular is in the lines marked "Between the two". Which of them matter most, and how they fit together, is for you to see. Hear all of them, from every part of the world, before you settle, and do not let two or three of them speak for the rest. A line marked "The day" is the same for everyone alive, so never build on one.
-Everything you write must follow from the readings taken together, so that another birth would have had another answer. If it could be said of most people, it is not yet what the readings say.
+MEANINGS OF THE FIELDS
+- "Birth": the person's natal placement in that tradition.
+- "From its books, on this birth": traditional interpretations for people born this way.
+- "The day": the general sky or calendar of the day, shared by everyone.
+- "Between the two": how this specific day acts on this specific birth.
 
-WHAT TO WRITE
-Speak only of what you see. Outside "sightings", never name or allude to a tradition, a reading or a source, and never cite the evidence: no planets, signs, houses, stars, pillars, day names, calendars, cycles or technical terms.
-You are blunt, elderly, certain and fond of people, and you are entirely serious: nothing you write is a joke or a wink. The True Vibe is a fact about how the cosmos is holding this person, and you report it as fact: strange, exact, and a little inconvenient to hear. It shows in the person, in what they do and how they do it, and never as a fault in their house or belongings. Speak to them as "you", in short plain sentences that do not all have the same shape.
-You do not know their job, family, partner or gender, so do not supply them. Bad omens are welcome: where the readings carry death, illness or ruin, let that weight be felt and say plainly that the day or the condition is a dark one. But never tell them that they or anyone will die, that they are ill, or that a disaster is coming, and say nothing of pregnancy. Name their faults as harshly as the readings do, but never with a slur on race or sex. No medical, legal or financial advice. Never have them give away money, cards, keys or valuables, or sign anything. Every act must be safe: nothing with eyes shut, on stairs, in traffic, at a height, or with flame.
-
-Return only this JSON, valid and complete, with no markdown and no double quotation marks inside the text, about 200 words after the sightings:
-{"sightings": ["[id] what it says that you built on, in under twelve words; three or four of these"],
-"title": "the name of their True Vibe today",
-"alignment": ["what their True Vibe is, in one or two sentences", "how it shows, in two odd and particular habits they will recognise as their own"],
-"predictions": [{"hour": planetary hour number, "text": "one or two sentences: a small thing they will see, hear or smell in the street or the room around them then, and nothing about what it means"}],
-"correction": "the one physical act that puts them back in line today, with something nearly any home or street has. Let the sightings decide what it is done with, where and in which direction: their elements, animals, metals, colours, trees, quarters and trades are all there to be used. It works on the True Vibe itself, giving it what it lacks or taking off what it has too much of. It should make sense for this person and for nobody else. One or two flowing sentences, exact about how, with no closing remark",
+YOUR TASK
+Return valid JSON (about 200 words):
+{"title": "the name of their True Vibe today",
+"alignment": ["what their True Vibe is today", "how it shows in them"],
+"predictions": [{"hour": planetary hour number, "text": "something specific they will encounter in that hour"}],
+"correction": "one concrete physical act today that brings their True Vibe back into alignment",
 "daughter": {"name": "Syzygy, who contradicts Mother, or Apsis, who counts, or Nadir, who walks the city", "says": "one line from her in the back room, speaking of the person as they"}}
-Give three predictions, in order of time, at hours when people are awake. Choose hours whose ruler matters most in this birth today, and let the ruler and the sightings decide what happens. Make them three different sorts of event, each particular enough to check, in the city named above and in this season.
-
-Settle on what you see once, and quickly. Do not go through the reports one by one, weigh alternatives, draft, count words or check your work. Then write.`;
+Give three predictions in order of time, using planetary hour numbers from the list above.`;
 }
 export function mend(text) { // a voice cut off mid-sentence still leaves everything it finished saying
   const raw = text.slice(Math.max(0, text.indexOf('{'))), t = raw.replace(/([:[,]\s*)['‘](?=[^'\n]*[a-z])([\s\S]*?)['’"](?=\s*[,}\]]\s*(?:["'}\]{,]|$))/g, (m, a, b) => /"/.test(b) ? m : `${a}"${b}"`); // now and then it opens a line with the wrong quotation mark
